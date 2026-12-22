@@ -57,7 +57,7 @@ screen or a metric can show that value, and no input can set it.
 ## References
 
 - [Invocation lifecycle](../architecture/INVOCATION_LIFECYCLE.md) and
-  [KC-AI-011](../specifications/KC-AI-011.md), requirements R01, R03, R04 and R05.
+  [KC-AI-011](../spec/KC-AI-011.md), requirements R01, R03, R04 and R05.
 - [KC-AI-008](https://github.com/KaririCode-PHP/ai-platform/blob/5703b1782d12db830e6006c244a1b0e44474029f/docs/specifications/KC-AI-008.md),
   requirement R04.
 - [`invocation.json`](../../schemas/invocation.json) and

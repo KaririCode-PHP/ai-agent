@@ -13,4 +13,9 @@ for released APIs and Conventional Commits.
 - Accept ADR-001: waiting for an approval or a reconciliation is derived from the
   records, never stored as a state.
 
+### Changed
+
+- Move `docs/specifications/` to `docs/spec/`, the folder that KaririCode
+  Specification §17.2 gives to specifications.
+
 No runtime API, public package or formal conformity level is released.

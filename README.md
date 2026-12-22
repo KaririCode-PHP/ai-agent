@@ -135,7 +135,7 @@ The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
 
 ## Documentation
 
-- [KC-AI-011 — Agent orchestration](docs/specifications/KC-AI-011.md)
+- [KC-AI-011 — Agent orchestration](docs/spec/KC-AI-011.md)
 - [Invocation lifecycle](docs/architecture/INVOCATION_LIFECYCLE.md)
 - [ADR-001 — Derived waiting](docs/adr/ADR-001-derived-waiting.md)
 - [Negative cases](tests/negative-cases.md)
