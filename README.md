@@ -1,64 +1,163 @@
 # KaririCode AI Agent
 
-Proposed specification for bounded, authorized agent orchestration in the
-KaririCode ecosystem.
+[![CI](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml)
+[![PHP](https://img.shields.io/badge/PHP-%5E8.4-777BB4)](composer.json)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Status](https://img.shields.io/badge/status-specification%20draft-orange)](#limits)
+[![ARFA](https://img.shields.io/badge/ARFA-1.3%20target-blue)](#conformance)
+[![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
+[![Spec](https://img.shields.io/badge/Spec-4.9.0-blue)](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e)
 
-| Package | Namespace | Status |
-| --- | --- | --- |
-| `kariricode/ai-agent` | `KaririCode\AI\Agent` | Specification draft 0.3.0 |
+Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
 
-The objective is to coordinate model requests, tool invocations, durable
-checkpoints and uncertain-outcome reconciliation without allowing model output
-to authorize effects. This repository does not yet contain a PHP implementation
-or a published Composer package.
+**Specification draft v0.3.0.** Intended namespace: `KaririCode\AI\Agent`. No PHP API or Composer package has been released.
 
-## Specifications
+## Contents
 
-- [KC-AI-011 — Agent Orchestration](docs/specifications/KC-AI-011.md)
-- [Invocation lifecycle and reconciliation](docs/architecture/INVOCATION_LIFECYCLE.md)
-- [Invocation schema](schemas/invocation.json)
-- [Reconciliation schema](schemas/reconciliation.json)
-- [Counterexamples and acceptance tests](tests/negative-cases.md)
-- [Requirement traceability](tests/traceability.csv)
+- [Overview](#overview)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Limits](#limits)
+- [Architecture](#architecture)
+- [Ecosystem](#ecosystem)
+- [Conformance](#conformance)
+- [Compatibility](#compatibility)
+- [Development](#development)
+- [Documentation](#documentation)
+- [Security](#security)
+- [Contributing](#contributing)
+- [Changelog](#changelog)
+- [License](#license)
 
-Model inference, provider usage and budget contracts belong to
-[`kariricode/ai-platform`](https://github.com/KaririCode-PHP/ai-platform).
-MCP transport belongs to [`kariricode/mcp`](https://github.com/KaririCode-PHP/mcp).
-Source evidence and citation contracts belong to
-[`kariricode/ai-knowledge`](https://github.com/KaririCode-PHP/ai-knowledge).
-The proposed orchestration layer uses only the boundaries it needs and cannot
-introduce reverse dependencies into Framework or Contract.
+## Overview
 
-## Validate the specification artifacts
+The proposed component defines the following capabilities:
 
-The checks below use Python solely as a development-time JSON Schema Draft
-2020-12 reference oracle; the planned implementation remains PHP 8.4+.
-The verifier requires an existing Python environment with `jsonschema` and
-its RFC 3339 date-time format checker. It exits unsuccessfully if the dependency
-or checker is unavailable; no validation is silently skipped. The reference
-validation environment uses jsonschema 4.26.0 with rfc3339-validator 0.1.4
-and its six 1.17.0 dependency. These are not PHP package dependencies.
+- Explicit invocation lifecycle with absorbing terminal states and a nonterminal unknown state.
+- Separation of model proposals, authorized decisions and executed effects.
+- Persistent idempotency keys, canonical request digests, revisions and cooperative fencing.
+- Independent reconciliation evidence; no blind retries or inferred cancellation.
 
-```sh
+## Requirements
+
+- PHP ^8.4 for the planned implementation and local DevKit checks.
+- [KaririCode Specification 4.9.0](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
+- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for applicable shared abstractions.
+- Python 3.10+ for specification fixtures only; no production dependency is introduced.
+
+## Installation
+
+This repository holds design artifacts. It is not published on Packagist, and
+there is no runtime installation command yet. To examine the draft:
+
+```bash
+git clone https://github.com/KaririCode-PHP/ai-agent.git
+cd ai-agent
+```
+
+While the initial proposal is under review, check out its pull request branch
+to access the draft files. The Composer manifest identifies the specification project for local tooling;
+it deliberately exports no runtime namespace.
+
+## Usage
+
+Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python3 -m pip install -r tests/requirements.txt
 python3 tests/validate_schemas.py
 ```
 
-This checks schema definitions, synthetic examples and structural
-counterexamples. It does not establish runtime authorization, idempotency,
-tenant isolation, provider behavior, KaririCode Specification conformance,
-ARFA or ASVS conformance. These remain acceptance requirements and require
-real implementation and independently reviewed evidence before release.
+These commands exercise synthetic development fixtures without a provider account
+or production credentials.
 
-## Development and admission
+## Limits
 
-Follow [KaririCode Specification](https://github.com/KaririCode-PHP/specification)
-and [KaririCode DevKit](https://github.com/KaririCode-PHP/devkit) at the pinned,
-approved revisions. Reuse official contracts before proposing a local
-abstraction. Do not introduce runtime dependencies without demonstrated need.
-PHP packages must undergo the applicable quality and security gates locally
-and in CI on PHP 8.4 and 8.5. Draft status must not be mistaken for admission.
+No agent runtime, queue worker, persistent state store or tool executor exists. Runtime authorization, concurrency and exactly-once behavior are not proven. This is not a certified implementation.
 
-See the [admission plan](docs/quality/ADMISSION.md) and [portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md). The Composer manifest identifies a specification project for local tooling only; it does not export a runtime package or namespace.
+## Architecture
 
-The [local draft validation](docs/quality/DRAFT-VALIDATION.md) records what was actually checked.
+Model proposal → trusted authorization and budget reservation → durable invocation → tool execution → terminal state or reconciliation. Depend on approved ports rather than concrete providers.
+
+Existing ecosystem contracts are reused before new abstractions are proposed.
+Expected validation and authorization failures are domain Results; exceptional
+failures follow the official Contract exception families. No model-generated
+content grants permission, and no configuration secret has a default.
+
+## Ecosystem
+
+- [KaririCode AI Platform](https://github.com/KaririCode-PHP/ai-platform)
+- [KaririCode MCP](https://github.com/KaririCode-PHP/mcp)
+- [KaririCode AI Knowledge](https://github.com/KaririCode-PHP/ai-knowledge)
+- [KaririCode Framework](https://github.com/KaririCode-PHP/framework)
+- [KaririCode DevKit](https://github.com/KaririCode-PHP/devkit)
+
+The four AI components are optional. Framework and Contract do not take
+mandatory dependencies on them.
+
+## Conformance
+
+| Standard | Status |
+| --- | --- |
+| Specification 4.9.0 | Design baseline; runtime admission pending |
+| ARFA 1.3 | No level declared |
+| ASVS 5.0 | No level declared |
+| Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
+| Runtime quality, security and performance | NOT_RUN |
+
+See the [admission plan](docs/quality/ADMISSION.md). Documentation and schema
+validation are not runtime certification.
+
+## Compatibility
+
+Draft schemas may change before the first approved release. No public PHP API,
+wire-format compatibility promise or release tag exists. Future compatibility
+is governed by Semantic Versioning and Specification §32.
+
+## Development
+
+Use the verified official DevKit and Composer, then run the same draft checks
+locally before pushing:
+
+```bash
+composer validate --strict
+composer audit --locked --abandoned=fail
+kcode --no-docker docs:lint
+kcode --no-docker secret:scan
+python3 tests/validate_schemas.py
+```
+
+The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
+8.4 and 8.5. Full runtime gates apply when implementation begins.
+
+## Documentation
+
+- [KC-AI-011 — Agent orchestration](docs/specifications/KC-AI-011.md)
+- [Invocation lifecycle](docs/architecture/INVOCATION_LIFECYCLE.md)
+- [Negative cases](tests/negative-cases.md)
+- [Traceability](tests/traceability.csv)
+- [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
+- [Admission plan](docs/quality/ADMISSION.md)
+- [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+No runtime ASVS claim is made.
+
+## Contributing
+
+Follow [AGENTS.md](AGENTS.md), the KaririCode Specification and Conventional
+Commits. Open a focused pull request with evidence; do not bypass gates or
+claim results that were not executed.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE).
