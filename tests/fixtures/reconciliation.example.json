@@ -1,0 +1,17 @@
+{
+  "reconciliation_id": "rec_synthetic_001",
+  "tenant_id": "tenant_alpha",
+  "correlation_id": "corr_synthetic_001",
+  "target_type": "tool_call",
+  "target_id": "call_synthetic_001",
+  "idempotency_key": "idem_synthetic_001",
+  "attempt_id": "att_synthetic_001",
+  "previous_state": "unknown",
+  "resolved_state": "confirmed_succeeded",
+  "resolution_method": "provider_lookup",
+  "evidence_ref": "ev_synthetic_001",
+  "fencing_token": 34,
+  "ceiling_released": false,
+  "notes": "Synthetic record only; no provider request was performed.",
+  "resolved_at": "2026-12-22T10:20:00Z"
+}

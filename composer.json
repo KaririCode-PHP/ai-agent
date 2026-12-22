@@ -1,0 +1,18 @@
+{
+    "name": "kariricode/ai-agent",
+    "description": "Draft specifications for KaririCode\\AI\\Agent (no runtime implementation).",
+    "type": "project",
+    "license": "MIT",
+    "homepage": "https://kariricode.org/",
+    "support": {
+        "issues": "https://github.com/KaririCode-PHP/ai-agent/issues",
+        "source": "https://github.com/KaririCode-PHP/ai-agent"
+    },
+    "require": {
+        "php": "^8.4"
+    },
+    "scripts": {
+        "docs:lint": "kcode docs:lint",
+        "security:secrets": "kcode secret:scan"
+    }
+}
