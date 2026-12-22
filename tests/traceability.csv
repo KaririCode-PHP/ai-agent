@@ -1,0 +1,26 @@
+requirement,test,oracle,status
+KC-AI-011-R01,KC-AI-011-T01,Illegal transitions rejected; terminal states absorbing,NOT_RUN
+KC-AI-011-R02,KC-AI-011-T02,Model proposal cannot directly call handler,NOT_RUN
+KC-AI-011-R03,KC-AI-011-T03,Crash after checkpoint resumes with same invocation ID,NOT_RUN
+KC-AI-011-R04,KC-AI-011-T04,Missing approval prevents effect,NOT_RUN
+KC-AI-011-R05,KC-AI-011-T05,"Unknown outcome enters reconciliation, never blind retry",NOT_RUN
+KC-AI-011-R06,KC-AI-011-T06,Missing or changed authorization binding prevents effect,NOT_RUN
+KC-AI-011-R07,KC-AI-011-T07,Same-key different request fails; stale writer cannot commit,NOT_RUN
+KC-AI-011-R08,KC-AI-011-T08,Unknown charge retains ceiling; authoritative settlement is idempotent,NOT_RUN
+KC-AI-011-R09,KC-AI-011-T09,Shape and semantic validation and verified provenance gate advance,NOT_RUN
+KC-AI-011-R10,KC-AI-011-T10,Cross-tenant evidence and untrusted scope changes are rejected,NOT_RUN
+KC-AI-011-R09,NEG-06,Confirm success or absence requires evidence reference,SCHEMA_ONLY
+KC-AI-011-R09,NEG-08,Numeric string and invalid fencing values rejected,SCHEMA_ONLY
+KC-AI-011-R06,AGENT-NEG-11,Required authorization binding fields present,SCHEMA_ONLY
+KC-AI-011-R09,AGENT-NEG-12,Complete SHA-256 digests and valid timestamps required,SCHEMA_ONLY
+KC-AI-011-R08,AGENT-NEG-15,Unknown cannot release ceiling; model usage accounting required,SCHEMA_ONLY
+KC-AI-011-R08,AGENT-NEG-17,Model usage release requires authoritative accounting,SCHEMA_ONLY
+KC-AI-011-R10,NEG-03,Authenticate tenant independently of model input,NOT_RUN
+KC-AI-011-R07,NEG-04,Reject mismatched canonical request for reused key,NOT_RUN
+KC-AI-011-R05,NEG-05,Block direct transitions from unknown,NOT_RUN
+KC-AI-011-R09,NEG-10,Unverified citation cannot satisfy required proof,NOT_RUN
+KC-AI-011-R07,AGENT-NEG-13,Stale revisions and fences cannot commit,NOT_RUN
+KC-AI-011-R05,AGENT-NEG-14,Uncertain cancellation preserves unknown,NOT_RUN
+KC-AI-011-R10,AGENT-NEG-16,Mismatched evidence scope cannot reconcile,NOT_RUN
+KC-AI-011-R06,AGENT-NEG-18,Expired or revoked authorization cannot execute,NOT_RUN
+KC-AI-011-R05,AGENT-NEG-19,Confirmed absence does not authorize automatic resend,NOT_RUN

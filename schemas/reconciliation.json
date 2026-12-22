@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kariricode.org/schemas/ai/reconciliation.v0.3.0.json",
+  "title": "KaririCode AI Reconciliation Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reconciliation_id",
+    "tenant_id",
+    "correlation_id",
+    "target_type",
+    "target_id",
+    "idempotency_key",
+    "attempt_id",
+    "previous_state",
+    "resolved_state",
+    "resolution_method",
+    "ceiling_released",
+    "resolved_at"
+  ],
+  "properties": {
+    "reconciliation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "target_type": {
+      "type": "string",
+      "enum": [
+        "agent_run",
+        "tool_call",
+        "model_usage"
+      ]
+    },
+    "target_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "previous_state": {
+      "type": "string",
+      "const": "unknown"
+    },
+    "resolved_state": {
+      "type": "string",
+      "enum": [
+        "confirmed_succeeded",
+        "confirmed_absent",
+        "still_unknown_escalated"
+      ]
+    },
+    "resolution_method": {
+      "type": "string",
+      "enum": [
+        "provider_lookup",
+        "provider_billing_report",
+        "webhook_confirmation",
+        "manual_audit"
+      ]
+    },
+    "accounting_status": {
+      "type": "string",
+      "enum": [
+        "authoritative",
+        "estimated",
+        "unknown"
+      ]
+    },
+    "evidence_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "fencing_token": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "ceiling_released": {
+      "type": "boolean"
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "resolved_state": {
+            "enum": [
+              "confirmed_succeeded",
+              "confirmed_absent"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evidence_ref"
+        ],
+        "properties": {
+          "evidence_ref": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "resolved_state": {
+            "const": "still_unknown_escalated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ceiling_released": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "target_type": {
+            "const": "model_usage"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "accounting_status"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "target_type": {
+            "const": "model_usage"
+          },
+          "ceiling_released": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "accounting_status"
+        ],
+        "properties": {
+          "accounting_status": {
+            "const": "authoritative"
+          }
+        }
+      }
+    }
+  ]
+}

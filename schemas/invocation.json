@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kariricode.org/schemas/ai/invocation.v0.3.0.json",
+  "title": "KaririCode AI Invocation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invocation_id",
+    "tenant_id",
+    "correlation_id",
+    "idempotency_key",
+    "request_hash",
+    "attempt_id",
+    "actor_id",
+    "action",
+    "resource",
+    "tool",
+    "arguments_digest",
+    "principal_scope",
+    "trust_boundary",
+    "state",
+    "revision",
+    "expires_at",
+    "created_at"
+  ],
+  "properties": {
+    "invocation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "request_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "actor_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "resource": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "arguments_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "principal_scope": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "uniqueItems": true,
+      "maxItems": 256
+    },
+    "trust_boundary": {
+      "type": "string",
+      "enum": [
+        "internal_control",
+        "user_authorized",
+        "external_untrusted"
+      ]
+    },
+    "protocol_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "authorized",
+        "running",
+        "succeeded",
+        "failed",
+        "denied",
+        "cancelled_local",
+        "cancelled_remote",
+        "unknown"
+      ]
+    },
+    "fencing_token": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

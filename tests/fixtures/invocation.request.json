@@ -1,0 +1,8 @@
+{
+  "actor_id": "actor_synthetic_001",
+  "tenant_id": "tenant_alpha",
+  "action": "read",
+  "resource": "invoice_synthetic_001",
+  "tool": "invoice.read",
+  "arguments_digest": "bb3fabc4c555f0601ec17de4a73f086c92a06e2cd97d6e29a2e4fdfa75cce9b1"
+}
