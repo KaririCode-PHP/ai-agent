@@ -22,6 +22,10 @@ for released APIs and Conventional Commits.
 
 ### Fixed
 
+- Reject malformed Unicode scalar values in draft JSON fixtures before schema
+  validation, including keys and nested strings. Preserve valid supplementary
+  Unicode characters. No production parser or wire schema changes.
+
 - Reject non-exact SHA-256 request and argument digests in the draft invocation
   schema, including a trailing linefeed accepted by some regex engines.
 
