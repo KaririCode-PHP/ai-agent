@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal, InvalidOperation
+from math import isfinite
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,7 +17,20 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
-def load(path: Path) -> dict:
+def finite_number(value: str) -> int | Decimal:
+    # Preserve exact numeric values until schema validation; do not let binary
+    # rounding move a fraction onto a valid integer or conceal a range violation.
+    try:
+        number = Decimal(value)
+    except InvalidOperation as error:
+        raise ValueError("JSON number outside supported decimal representation") from error
+    if not isfinite(float(number)):
+        raise ValueError("JSON number outside supported finite representation")
+    # Draft 2020-12 accepts mathematically integral decimal/exponent values.
+    return int(number) if number == number.to_integral_value() else number
+
+
+def strict_json(raw: str) -> dict:
     def reject_duplicates(pairs: list[tuple[str, object]]) -> dict:
         result: dict = {}
         for key, value in pairs:
@@ -28,10 +43,15 @@ def load(path: Path) -> dict:
         raise ValueError(f"Non-JSON number: {value}")
 
     return json.loads(
-        path.read_text(encoding="utf-8"),
+        raw,
         object_pairs_hook=reject_duplicates,
         parse_constant=reject_non_json_number,
+        parse_float=finite_number,
     )
+
+
+def load(path: Path) -> dict:
+    return strict_json(path.read_text(encoding="utf-8"))
 
 
 def fixture_digest(value: dict) -> str:
@@ -187,6 +207,33 @@ def main() -> None:
         rejected(validators["invocation"], label, payload)
     for label, payload in recon_cases.items():
         rejected(validators["reconciliation"], label, payload)
+    # Insert exact source tokens, never rounded Python float literals.
+    numeric_cases = (
+        ("invocation", "fencing_token", "15.0000000000000001"),
+        ("invocation", "revision", "-1e-999"),
+        ("invocation", "revision", "1e-999"),
+        ("reconciliation", "fencing_token", "14.9999999999999999"),
+    )
+    for name, field, token in numeric_cases:
+        raw = json.dumps(dict(fixtures[name], **{field: "__numeric_token__"}))
+        payload = strict_json(raw.replace('"__numeric_token__"', token))
+        rejected(validators[name], f"NEG-08 {name} {field} {token}", payload)
+
+    for token in ("15.0", "15e0"):
+        raw = json.dumps(dict(invocation, fencing_token="__numeric_token__"))
+        validators["invocation"].validate(
+            strict_json(raw.replace('"__numeric_token__"', token))
+        )
+
+    for raw in ('{"revision":NaN}', '{"revision":1e999}', '{"revision":-1e999}',
+                '{"revision":1,"revision":2}'):
+        try:
+            strict_json(raw)
+        except ValueError:
+            continue
+        raise AssertionError(f"Malformed numeric fixture accepted: {raw}")
+
+    print("PASS: four exact numeric counterexamples, two integral controls, four parser controls")
     total = len(invocation_cases) + len(recon_cases)
     print(f"PASS: {total} structural counterexamples rejected")
     print(f"Tool: jsonschema {version('jsonschema')}")

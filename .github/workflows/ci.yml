@@ -37,6 +37,7 @@ jobs:
       - name: Validate manifest and audit the lock
         run: |
           composer validate --strict
+          composer install --no-interaction --no-plugins --no-scripts
           composer audit --locked --abandoned=fail --no-plugins --no-scripts
       - name: Verify and execute the official DevKit artifact
         run: |
@@ -44,6 +45,8 @@ jobs:
           echo "${KCODE_SHA256}  $RUNNER_TEMP/kcode.phar" | sha256sum -c -
           php "$RUNNER_TEMP/kcode.phar" --no-docker docs:lint
           php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan
+          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:examples:run --json
+          php "$RUNNER_TEMP/kcode.phar" --no-docker security
       - name: Validate draft fixtures (not runtime admission)
         run: |
           python3 -m venv "$RUNNER_TEMP/schema-venv"
