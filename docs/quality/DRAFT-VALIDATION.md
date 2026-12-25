@@ -18,3 +18,11 @@ read on the exact pull request revision. No runtime code or release exists.
 PHPUnit, PHPStan, Psalm, CS-Fixer, mutation, benchmark, full security scan,
 Specification admission, independent ARFA and ASVS evidence remain NOT_RUN.
 No levels are declared. See [admission plan](ADMISSION.md).
+
+## Exact numeric fixture regression (2026-12-25)
+
+The draft parser preserves decimal precision before JSON Schema validation.
+Fractional values rounded to integers by binary floating-point are rejected;
+non-finite numeric input is rejected, and mathematically integral decimal and
+exponent tokens remain compatible with Draft 2020-12. These checks exercise
+synthetic fixtures only, not the production serialization or runtime admission.

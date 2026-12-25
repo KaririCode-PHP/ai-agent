@@ -10,7 +10,7 @@ KC-AI-011-R08,KC-AI-011-T08,Unknown charge retains ceiling; authoritative settle
 KC-AI-011-R09,KC-AI-011-T09,Shape and semantic validation and verified provenance gate advance,NOT_RUN
 KC-AI-011-R10,KC-AI-011-T10,Cross-tenant evidence and untrusted scope changes are rejected,NOT_RUN
 KC-AI-011-R09,NEG-06,Confirm success or absence requires evidence reference,SCHEMA_ONLY
-KC-AI-011-R09,NEG-08,Numeric string and invalid fencing values rejected,SCHEMA_ONLY
+KC-AI-011-R09,NEG-08,Numeric strings and exact fractional fences/revisions rejected,SCHEMA_ONLY
 KC-AI-011-R06,AGENT-NEG-11,Required authorization binding fields present,SCHEMA_ONLY
 KC-AI-011-R09,AGENT-NEG-12,Complete SHA-256 digests and valid timestamps required,SCHEMA_ONLY
 KC-AI-011-R08,AGENT-NEG-15,Unknown cannot release ceiling; model usage accounting required,SCHEMA_ONLY

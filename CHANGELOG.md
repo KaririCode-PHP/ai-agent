@@ -25,4 +25,7 @@ for released APIs and Conventional Commits.
 - Reject non-exact SHA-256 request and argument digests in the draft invocation
   schema, including a trailing linefeed accepted by some regex engines.
 
+- Preserve exact numeric values in the draft invocation/reconciliation oracle;
+  reject fractional fences, revisions and non-finite numeric input before acceptance.
+
 No runtime API, public package or formal conformity level is released.
