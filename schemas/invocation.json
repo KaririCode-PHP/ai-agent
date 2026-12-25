@@ -46,6 +46,8 @@
     },
     "request_hash": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[a-f0-9]{64}$"
     },
     "attempt_id": {
@@ -75,6 +77,8 @@
     },
     "arguments_digest": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[a-f0-9]{64}$"
     },
     "principal_scope": {

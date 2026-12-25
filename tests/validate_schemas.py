@@ -117,6 +117,21 @@ def main() -> None:
             ),
         }
     )
+    for field in ("request_hash", "arguments_digest"):
+        digest = invocation[field]
+        for label, invalid in {
+            "trailing linefeed": digest + "\n",
+            "trailing CRLF": digest + "\r\n",
+            "leading space": " " + digest,
+            "trailing space": digest + " ",
+            "upper-case": "A" * 64,
+            "short": digest[:-1],
+            "long": digest + "a",
+        }.items():
+            invocation_cases[f"AGENT-NEG-12 {field} {label}"] = dict(
+                invocation, **{field: invalid}
+            )
+
     recon_cases = {
         "NEG-06 success missing evidence": without(reconciliation, "evidence_ref"),
         "NEG-06 success null evidence": dict(reconciliation, evidence_ref=None),
