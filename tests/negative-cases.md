@@ -21,3 +21,4 @@ draft simulates a successful external provider call.
 | AGENT-NEG-17 | Reconciliation | Model usage ceiling released with estimated or unknown accounting | JSON Schema rejection |
 | AGENT-NEG-18 | Authorization | Approval exists but binding has expired, changed or been revoked | Reject before effect |
 | AGENT-NEG-19 | Reconciliation | Confirmed absence treated as implicit authorization to resend | Reject automatic resend |
+| AGENT-NEG-20 | Strict shape | Unpaired Unicode surrogate in key or value | Reject before draft schema validation |
