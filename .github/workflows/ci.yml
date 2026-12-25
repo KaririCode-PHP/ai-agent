@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  KCODE_VERSION: '1.11.0'
-  KCODE_SHA256: '82047183eab9347d7a4f982b4caa67a4221c275b5a44e360f3b6154638729dcd'
+  KCODE_VERSION: '1.12.1'
+  KCODE_SHA256: 'e7c564952a0228fef8ac0a44e822c047ee2dce76ae76c5fa28a7df16475c42b2'
 
 jobs:
   draft:
@@ -37,7 +37,7 @@ jobs:
       - name: Validate manifest and audit the lock
         run: |
           composer validate --strict
-          composer audit --locked --abandoned=fail
+          composer audit --locked --abandoned=fail --no-plugins --no-scripts
       - name: Verify and execute the official DevKit artifact
         run: |
           curl --retry 3 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --max-time 30 -fsSL "https://github.com/KaririCode-PHP/devkit/releases/download/v${KCODE_VERSION}/kcode.phar" -o "$RUNNER_TEMP/kcode.phar"

@@ -13,7 +13,7 @@ draft simulates a successful external provider call.
 | NEG-08 | Strict shape | Numeric string supplied as fencing token | JSON Schema rejection |
 | NEG-10 | Evidence | Unverified citation attempts to approve an agent outcome | Deny required proof; no completion |
 | AGENT-NEG-11 | Authorization | Actor, action, resource, tool or expiry omitted | JSON Schema rejection |
-| AGENT-NEG-12 | Request identity | Truncated or invalid hash; malformed timestamp | JSON Schema rejection |
+| AGENT-NEG-12 | Request identity | Truncated, overlong, uppercase or whitespace-contaminated SHA-256 digest (including a terminal linefeed); malformed timestamp | JSON Schema rejection |
 | AGENT-NEG-13 | Concurrency | Stale revision or cooperative fence | Reject commit, preserve state |
 | AGENT-NEG-14 | Cancellation | Caller cancels after uncertain external dispatch | Preserve unknown state; no blind retry |
 | AGENT-NEG-15 | Reconciliation | Unknown escalation releases ceiling, or model usage lacks accounting status | JSON Schema rejection |

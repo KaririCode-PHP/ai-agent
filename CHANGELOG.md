@@ -18,4 +18,11 @@ for released APIs and Conventional Commits.
 - Move `docs/specifications/` to `docs/spec/`, the folder that KaririCode
   Specification §17.2 gives to specifications.
 
+- Pin the draft CI to the verified DevKit 1.12.1 release.
+
+### Fixed
+
+- Reject non-exact SHA-256 request and argument digests in the draft invocation
+  schema, including a trailing linefeed accepted by some regex engines.
+
 No runtime API, public package or formal conformity level is released.
