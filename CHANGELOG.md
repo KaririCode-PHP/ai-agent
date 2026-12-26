@@ -37,6 +37,10 @@ for released APIs and Conventional Commits.
 
 ### Changed
 
+- Adopt the signed, admitted DevKit 1.14.0 and its first-party E-099
+  cognitive complexity checks without weakening the existing thresholds.
+  Remove the abandoned cognitive complexity tool from the engineering lock.
+
 - Move `docs/specifications/` to `docs/spec/`, the folder that KaririCode
   Specification §17.2 gives to specifications.
 
