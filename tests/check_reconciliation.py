@@ -14,8 +14,8 @@ from validate_schemas import FIXTURES, ROOT, load
 # infer the tool-call ID from an invocation ID or from the received report.
 TARGET = "call_synthetic_001"
 PROOFS = {
-    "ev_synthetic_001": (TARGET, "att_synthetic_001", "confirmed_succeeded"),
-    "ev_absent": (TARGET, "att_synthetic_001", "confirmed_absent"),
+    "ev_synthetic_001": ("tenant_alpha", TARGET, "att_synthetic_001", "confirmed_succeeded"),
+    "ev_absent": ("tenant_alpha", TARGET, "att_synthetic_001", "confirmed_absent"),
 }
 RESULT = {
     "confirmed_succeeded": "succeeded",
@@ -31,7 +31,9 @@ def apply(path, report, revision, barrier=None):
         return False
     if outcome != "still_unknown_escalated" and (
         report["resolution_method"] != "provider_lookup"
-        or PROOFS.get(report.get("evidence_ref")) != (report["target_id"], report["attempt_id"], outcome)
+        or PROOFS.get(report.get("evidence_ref")) != (
+            report["tenant_id"], report["target_id"], report["attempt_id"], outcome
+        )
     ):
         return False
     if type(report.get("fencing_token")) is not int or type(revision) is not int:
@@ -84,6 +86,18 @@ def run(path):
         db.execute("""INSERT INTO attempt VALUES (
             :tenant_id, :correlation_id, :target, :idempotency_key, :attempt_id,
             :fencing_token, :revision, :state, 100)""", dict(invocation, target=TARGET))
+    # A second tenant can independently use the same identifiers and fence.
+    # Keep its row present so the SQL tenant predicate alone cannot pass this test.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""INSERT INTO attempt SELECT 'tenant_beta', correlation, target, idem,
+                      attempt, fence, revision, state, reserved FROM attempt""")
+    foreign = dict(report, tenant_id="tenant_beta")
+    validator.validate(foreign)
+    check(not apply(path, foreign, revision), "cross-tenant proof reuse")
+    with closing(sqlite3.connect(path)) as db, db:
+        check(db.execute("SELECT state, revision, reserved FROM attempt WHERE tenant='tenant_beta'").fetchone()
+              == ("unknown", revision, 100), "foreign reservation unchanged")
+        db.execute("DELETE FROM attempt WHERE tenant='tenant_beta'")
     for key, value in {
         "tenant_id": "other", "correlation_id": "other", "target_id": "other",
         "attempt_id": "other", "idempotency_key": "other", "target_type": "agent_run",
@@ -140,7 +154,7 @@ def run(path):
             (escalation["reconciliation_id"], escalation["resolved_state"], revision + 1),
             (winner["reconciliation_id"], winner["resolved_state"], revision + 2),
         ], "only successful transitions leave receipts")
-    print("PASS 11 mismatches, receipt rollback, escalation, stale revision, race and replay")
+    print("PASS cross-tenant proof isolation, 11 mismatches, receipt rollback, escalation, stale revision, race and replay")
 
 
 if __name__ == "__main__":
