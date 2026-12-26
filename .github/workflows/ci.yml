@@ -1,4 +1,4 @@
-name: Specification draft checks
+name: AI Agent development checks
 
 on:
   push:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   draft:
-    name: Draft checks (PHP ${{ matrix.php }})
+    name: Development checks (PHP ${{ matrix.php }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -32,7 +32,7 @@ jobs:
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: xdebug
           tools: composer:2.11.4
       - name: Validate manifest and audit the lock
         run: |
@@ -43,10 +43,39 @@ jobs:
         run: |
           curl --retry 3 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --max-time 30 -fsSL "https://github.com/KaririCode-PHP/devkit/releases/download/v${KCODE_VERSION}/kcode.phar" -o "$RUNNER_TEMP/kcode.phar"
           echo "${KCODE_SHA256}  $RUNNER_TEMP/kcode.phar" | sha256sum -c -
+          php "$RUNNER_TEMP/kcode.phar" --no-docker init
+          composer audit --locked --working-dir=.kcode --abandoned=fail --no-plugins --no-scripts
+          php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan --self-test
           php "$RUNNER_TEMP/kcode.phar" --no-docker docs:lint
           php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan
           php "$RUNNER_TEMP/kcode.phar" --no-docker docs:examples:run --json
           php "$RUNNER_TEMP/kcode.phar" --no-docker security
+          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:verify
+          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:references
+          php "$RUNNER_TEMP/kcode.phar" --no-docker quality
+          php "$RUNNER_TEMP/kcode.phar" --no-docker test --coverage
+          php "$RUNNER_TEMP/kcode.phar" --no-docker complexity src
+          php "$RUNNER_TEMP/kcode.phar" --no-docker perf:audit
+          php "$RUNNER_TEMP/kcode.phar" --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=0
+          php "$RUNNER_TEMP/kcode.phar" --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
+      - name: Record the deliberately unadmitted declaration check (ADR-003)
+        run: |
+          status=0
+          php "$RUNNER_TEMP/kcode.phar" --no-docker spec:check --json > "$RUNNER_TEMP/spec-check.json" || status=$?
+          cat "$RUNNER_TEMP/spec-check.json"
+          test "$status" -eq 1
+          jq -e '
+            .schema_version == "1.0" and .command == "spec:check"
+            and .status == "failed" and .exit_code == 1
+            and ([.checks[] | select(.status == "failed") | .check] | sort)
+              == ["extra.kariricode.arfa.level", "extra.kariricode.asvs.level"]
+            and ([.checks[] | select(.status == "passed") | .check] | sort)
+              == ["php-cs-fixer", "phpstan", "phpunit", "psalm", "root_configs"]
+            and ([.checks[] | select(.status == "warning") | .check])
+              == ["extra.kariricode.spec"]
+            and ([.checks[] | select(.status != "passed" and .status != "failed" and .status != "warning")] | length) == 0
+          ' "$RUNNER_TEMP/spec-check.json"
+          echo "::warning::spec:check remains failed; the component is not admitted."
       - name: Validate draft fixtures (not runtime admission)
         run: |
           python3 -m venv "$RUNNER_TEMP/schema-venv"

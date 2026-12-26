@@ -1,7 +1,7 @@
 {
     "name": "kariricode/ai-agent",
-    "description": "Draft specifications for KaririCode\\AI\\Agent (no runtime implementation).",
-    "type": "project",
+    "description": "Bounded agent orchestration, authorization binding, durable checkpoints and effect reconciliation (pre-release).",
+    "type": "library",
     "license": "MIT",
     "homepage": "https://kariricode.org/",
     "support": {
@@ -12,7 +12,65 @@
         "php": "^8.4"
     },
     "scripts": {
-        "docs:lint": "kcode docs:lint",
-        "security:secrets": "kcode secret:scan"
+        "spec-check": "kcode --no-docker spec:check",
+        "cs-check": "kcode cs:fix --check",
+        "cs-fix": "kcode cs:fix",
+        "phpstan": "kcode run phpstan analyse --no-progress --memory-limit=1G",
+        "psalm": "kcode run psalm --no-cache --show-info=false",
+        "complexity": "kcode complexity src",
+        "perf-audit": "kcode perf:audit",
+        "test": "kcode test",
+        "test-unit": "kcode test --testsuite=unit",
+        "test-integration": "kcode test --testsuite=integration",
+        "test-conformance": "kcode test --testsuite=conformance",
+        "test-fail-closed": "kcode test --group=fail-closed",
+        "mutation": [
+            "Composer\\Config::disableProcessTimeout",
+            "kcode run infection --threads=max --only-covering-test-cases --no-progress --show-mutations=0"
+        ],
+        "docs-check": [
+            "kcode --no-docker docs:verify",
+            "kcode --no-docker docs:lint",
+            "kcode --no-docker docs:references",
+            "kcode --no-docker docs:examples:run"
+        ],
+        "security": [
+            "@composer validate --strict",
+            "@composer audit --locked",
+            "@composer audit --locked --working-dir=.kcode",
+            "kcode secret:scan --self-test",
+            "kcode secret:scan"
+        ],
+        "sbom": "kcode sbom sbom.cdx.json",
+        "check": [
+            "@cs-check",
+            "@phpstan",
+            "@psalm",
+            "@complexity",
+            "@perf-audit",
+            "@test",
+            "@mutation",
+            "@docs-check"
+        ]
+    },
+    "autoload": {
+        "psr-4": {
+            "KaririCode\\AI\\Agent\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "KaririCode\\AI\\Agent\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": false,
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "extra": {
+        "kariricode": {
+            "spec": "4.9.0"
+        }
     }
 }

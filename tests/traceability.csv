@@ -25,3 +25,6 @@ KC-AI-011-R10,AGENT-NEG-16,Mismatched evidence scope cannot reconcile,NOT_RUN
 KC-AI-011-R06,AGENT-NEG-18,Expired or revoked authorization cannot execute,NOT_RUN
 KC-AI-011-R05,AGENT-NEG-19,Confirmed absence does not authorize automatic resend,NOT_RUN
 KC-AI-011-R09,AGENT-NEG-20,Reject malformed Unicode before draft shape validation,SCHEMA_ONLY
+KC-AI-011-R01,A1-LIFECYCLE-MATRIX,InvocationLifecycleTest evaluates every state and classified observation; not durable runtime,DEVELOPMENT_ONLY
+KC-AI-011-R05,A1-UNKNOWN-TRANSITIONS,InvocationLifecycleTest refuses direct retry and unverifiable terminal state; actual proof resolver absent,DEVELOPMENT_ONLY
+KC-AI-011-R09,A1-STATE-WIRE-SET,InvocationWireStateTest compares backed enum values to schema; no runtime parser,DEVELOPMENT_ONLY

@@ -7,6 +7,9 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.
+- Establish pinned DevKit root configuration and runtime development CI.
+
 - Run the synthetic reconciliation oracle in CI under normal and optimized Python.
 
 - Bind synthetic reconciliation receipts to state updates and verify rollback and replay after reopening SQLite.

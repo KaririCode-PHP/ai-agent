@@ -1,6 +1,6 @@
 # Security Policy
 
-This repository contains proposed design and verification material, not a released
+This repository contains proposed design, verification material and an internal lifecycle policy, not a released
 runtime implementation. Report weaknesses in the official specifications privately
 through [GitHub security advisories](https://github.com/KaririCode-PHP/ai-agent/security/advisories/new)
 or [security@kariricode.org](mailto:security@kariricode.org).
@@ -14,3 +14,7 @@ not change the applicable license or legal obligations.
 No runtime version is supported yet. No ASVS level is declared; a draft schema
 is not certification. Runtime releases require independent evidence, the
 official security gate and the release-admission process.
+
+## A1 development boundary
+
+The internal lifecycle query cannot dispatch effects, verify authorization, perform reconciliation or persist a state. Only an authenticated, independently verified observation may be classified by a trusted runtime. Selecting an observation enum is not evidence of its fact. Untrusted model output must never choose an observation directly. The complete ASVS assessment and owner-controlled security policy remain outstanding.

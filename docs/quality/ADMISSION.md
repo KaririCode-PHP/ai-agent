@@ -7,15 +7,14 @@ pinned Specification revision. This is a plan, not a release quality record.
 | Gate | Required runtime outcome | Current scope |
 | --- | --- | --- |
 | Documentation | Complete spec, coherent contracts, valid examples and links | Draft artifacts can be checked |
-| Quality | PHPUnit, coverage floors, PHPStan max, Psalm 1, PER-CS 3.0, complexity, conformance | NOT_RUN — no runtime PHP package yet |
-| Mutation | Domain MSI and covered MSI at least 80% | NOT_RUN — no runtime domain |
+| Quality | PHPUnit, coverage floors, PHPStan max, Psalm 1, PER-CS 3.0, complexity, conformance | Development checks for internal policy; full admission NOT_RUN |
+| Mutation | Domain MSI and covered MSI at least 80% | Development checks for internal policy; full admission NOT_RUN |
 | Performance | Algorithmic audit; measured lanes when required, reproducible benchmark | NOT_RUN — no runtime or performance claim |
 | Security | Official security scan and secret scan; applicable ASVS evidence | Runtime security NOT_RUN; document secret scan separately |
 | Architecture | ARFA level reviewer and behavioral evidence, fail-closed admission | NOT_RUN; level not declared |
 | Supply chain | Pinned tools/locks; verified PHAR; read-only CI; SHA-pinned actions; dependency audit, SBOM, admitted artifact provenance and signed tag | NOT_RUN; no runtime dependencies or release yet; draft CI pending |
 
-Prior to runtime code, configure the component's Composer manifest, root
-tool configurations, committed lockfiles and actual DevKit scripts per §31.
+Root tool configurations and lockfiles accompany the first internal policy. See [A1 lifecycle policy](A1-LIFECYCLE-POLICY.md).
 For release, record individual check commands, budgets, measured values and
 raw evidence in `docs/quality/QD-V490-COMPLIANCE.md`, including manual G2/G3
 review. Use official commands discovered from the pinned DevKit, not invented
