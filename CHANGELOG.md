@@ -5,7 +5,29 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.
+
+- Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
+- Verify legitimate independent reconciliation and bidirectional proof rejection for colliding tenant records, including receipt isolation.
+
+- Verify the signed DevKit tag and build provenance with a SHA-256-pinned independent CLI before development gates.
+
 ### Added
+
+- Extend the development-only Database proof with atomic dispatch-intent enqueue, a cooperative inbox and local counter, exact replay, unknown-state refusal and process-death boundaries. No production outbox or external dispatch capability is introduced.
+
+- Add a development-only Database proof of durable tenant-scoped key uniqueness, strict compare-and-swap, process-death recovery and cross-tenant denial. No production persistence adapter is released.
+
+- Capture the authenticated request binding with the published Contract and Serializer, require a fresh matching binding for sensitive checkpoint transitions, and prepare immutable revision-checked candidates without claiming durable CAS or dispatch.
+
+- Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.
+- Establish pinned DevKit root configuration and runtime development CI.
+
+- Run the synthetic reconciliation oracle in CI under normal and optimized Python.
+
+- Bind synthetic reconciliation receipts to state updates and verify rollback and replay after reopening SQLite.
+
+- Exercise fenced tool reconciliation, reservation retention and competing resolutions in a SQLite test oracle.
 
 - Establish the English v0.3.0 draft specifications, acceptance oracles and
   component ownership before runtime implementation.

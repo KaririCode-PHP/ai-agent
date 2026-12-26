@@ -6,11 +6,11 @@
 [![Status](https://img.shields.io/badge/status-specification%20draft-orange)](#limits)
 [![ARFA](https://img.shields.io/badge/ARFA-1.3%20target-blue)](#conformance)
 [![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
-[![Spec](https://img.shields.io/badge/Spec-4.9.0-blue)](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e)
+[![Spec](https://img.shields.io/badge/Spec-4.10.0%20target-blue)](https://github.com/KaririCode-PHP/specification/tree/2e04f0f1a913da6c5cb54253953eaa80fae3eb3e)
 
 Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
 
-**Specification draft v0.3.0.** Intended namespace: `KaririCode\AI\Agent`. No PHP API or Composer package has been released.
+**Specification draft v0.3.0; partial runtime development.** Intended namespace: `KaririCode\AI\Agent`. No PHP API or Composer package has been released.
 
 ## Contents
 
@@ -41,15 +41,15 @@ The proposed component defines the following capabilities:
 
 ## Requirements
 
-- PHP ^8.4 for the planned implementation and local DevKit checks.
-- [KaririCode Specification 4.9.0](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
-- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for applicable shared abstractions.
+- PHP ^8.4 for the internal lifecycle, binding and checkpoint policy and local DevKit checks.
+- [KaririCode Specification 4.10.0](https://github.com/KaririCode-PHP/specification/tree/2e04f0f1a913da6c5cb54253953eaa80fae3eb3e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
+- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for trusted context and identity.
+- [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer) for RFC 8785 canonical JSON.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation
 
-This repository holds design artifacts. It is not published on Packagist, and
-there is no runtime installation command yet. To examine the draft:
+This repository holds design artifacts and internal lifecycle, binding and checkpoint preparation code. It is not published on Packagist. To examine the development candidate:
 
 ```bash
 git clone https://github.com/KaririCode-PHP/ai-agent.git
@@ -57,12 +57,11 @@ cd ai-agent
 ```
 
 While the initial proposal is under review, check out its pull request branch
-to access the draft files. The Composer manifest identifies the specification project for local tooling;
-it deliberately exports no runtime namespace.
+to access the draft files. The Composer manifest exports the component namespace for development. The lifecycle and checkpoint types are internal and not an admitted public API.
 
 ## Usage
 
-Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects.
+Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases and a synthetic cooperative outbox/inbox transaction; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
 
 ```bash
 python3 -m venv .venv
@@ -76,7 +75,7 @@ or production credentials.
 
 ## Limits
 
-No agent runtime, queue worker, persistent state store or tool executor exists. Runtime authorization, concurrency and exactly-once behavior are not proven. This is not a certified implementation.
+A partial internal runtime classifies the next invocation state from established facts, captures a context-bound request and prepares immutable checkpoint changes. It has no effect handler, queue worker, persistent state store, policy verifier, evidence verifier or tool executor. A state query is not an execution permit. Runtime authorization, concurrency and external effects are not proven. This is not a certified implementation.
 
 ## Architecture
 
@@ -102,11 +101,11 @@ mandatory dependencies on them.
 
 | Standard | Status |
 | --- | --- |
-| Specification 4.9.0 | Design baseline; runtime admission pending |
+| Specification 4.10.0 | Normative target; package verification declaration stays at 4.9.0 pending full admission evidence |
 | ARFA 1.3 | No level declared |
 | ASVS 5.0 | No level declared |
 | Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
-| Runtime quality, security and performance | NOT_RUN |
+| Runtime quality, security and performance | Development only; full admission NOT_RUN |
 
 See the [admission plan](docs/quality/ADMISSION.md). Documentation and schema
 validation are not runtime certification.
@@ -131,7 +130,7 @@ python3 tests/validate_schemas.py
 ```
 
 The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
-8.4 and 8.5. Full runtime gates apply when implementation begins.
+8.4 and 8.5 and executes the internal lifecycle quality checks. Full runtime admission still requires independent evidence and the owner-controlled security policy. See [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md).
 
 ## Documentation
 
@@ -141,6 +140,10 @@ The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
 - [Negative cases](tests/negative-cases.md)
 - [Traceability](tests/traceability.csv)
 - [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
+- [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md)
+- [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md)
+- [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md)
+- [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md)
 - [Admission plan](docs/quality/ADMISSION.md)
 - [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
 

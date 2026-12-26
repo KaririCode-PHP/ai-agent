@@ -1,4 +1,4 @@
-name: Specification draft checks
+name: AI Agent development checks
 
 on:
   push:
@@ -13,12 +13,17 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  KCODE_VERSION: '1.12.1'
-  KCODE_SHA256: 'e7c564952a0228fef8ac0a44e822c047ee2dce76ae76c5fa28a7df16475c42b2'
+  GH_CLI_VERSION: '2.108.0'
+  GH_CLI_SHA256: '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e'
+  KCODE_TAG_OBJECT: 'dc82b211ad8c33d96e0dd60007defe4b4eb35d28'
+  KCODE_SOURCE_COMMIT: 'bc3bd674e5ec4aa685ead489cbe4174bf8d12015'
+  KCODE_BUNDLE_SHA256: '4ee022d1959399a0f6d206849b8ce113d790d77498372920b8a5a97d7d5b1c4e'
+  KCODE_VERSION: '1.13.0'
+  KCODE_SHA256: '5594bcd8dcb01f74155a41282680096c3c578caeeb72477f6441706279d9bbed'
 
 jobs:
   draft:
-    name: Draft checks (PHP ${{ matrix.php }})
+    name: Development checks (PHP ${{ matrix.php }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -32,21 +37,51 @@ jobs:
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: xdebug
+          extensions: pdo_sqlite, pdo_pgsql, pcntl, posix
           tools: composer:2.11.4
       - name: Validate manifest and audit the lock
         run: |
           composer validate --strict
           composer install --no-interaction --no-plugins --no-scripts
           composer audit --locked --abandoned=fail --no-plugins --no-scripts
-      - name: Verify and execute the official DevKit artifact
+      - name: Verify and install the admitted DevKit artifact
+        run: bash tools/ci/install-admitted-devkit.sh
+      - name: Execute the official DevKit development gates
         run: |
-          curl --retry 3 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --max-time 30 -fsSL "https://github.com/KaririCode-PHP/devkit/releases/download/v${KCODE_VERSION}/kcode.phar" -o "$RUNNER_TEMP/kcode.phar"
-          echo "${KCODE_SHA256}  $RUNNER_TEMP/kcode.phar" | sha256sum -c -
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:lint
-          php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:examples:run --json
-          php "$RUNNER_TEMP/kcode.phar" --no-docker security
+          kcode --no-docker init
+          composer audit --locked --working-dir=.kcode --abandoned=fail --no-plugins --no-scripts
+          kcode --no-docker secret:scan --self-test
+          kcode --no-docker docs:lint
+          kcode --no-docker secret:scan
+          kcode --no-docker docs:examples:run --json
+          kcode --no-docker security
+          kcode --no-docker docs:verify
+          kcode --no-docker docs:references
+          kcode --no-docker quality
+          kcode --no-docker test --coverage
+          kcode --no-docker complexity src
+          kcode --no-docker perf:audit
+          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=0
+          kcode --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
+      - name: Record the deliberately unadmitted declaration check (ADR-003)
+        run: |
+          status=0
+          kcode --no-docker spec:check --json > "$RUNNER_TEMP/spec-check.json" || status=$?
+          cat "$RUNNER_TEMP/spec-check.json"
+          test "$status" -eq 1
+          jq -e '
+            .schema_version == "1.0" and .command == "spec:check"
+            and .status == "failed" and .exit_code == 1
+            and ([.checks[] | select(.status == "failed") | .check] | sort)
+              == ["extra.kariricode.arfa.level", "extra.kariricode.asvs.level"]
+            and ([.checks[] | select(.status == "passed") | .check] | sort)
+              == ["php-cs-fixer", "phpstan", "phpunit", "psalm", "root_configs"]
+            and ([.checks[] | select(.status == "warning") | .check])
+              == ["extra.kariricode.spec"]
+            and ([.checks[] | select(.status != "passed" and .status != "failed" and .status != "warning")] | length) == 0
+          ' "$RUNNER_TEMP/spec-check.json"
+          echo "::warning::spec:check remains failed; the component is not admitted."
       - name: Validate draft fixtures (not runtime admission)
         run: |
           python3 -m venv "$RUNNER_TEMP/schema-venv"
@@ -54,3 +89,17 @@ jobs:
           python -m pip install --disable-pip-version-check --no-deps -r tests/requirements.txt
           python -m pip check
           python tests/validate_schemas.py
+          python tests/check_reconciliation.py
+          python -O tests/check_reconciliation.py
+      - name: Prove durable checkpoint and cooperative outbox on real isolated databases
+        run: |
+          set -euo pipefail
+          php tests/Integration/prove-checkpoint.php sqlite
+          export PATH="$(pg_config --bindir):$PATH"
+          export PGHOST="$(mktemp -d)"
+          export PGDATA="$RUNNER_TEMP/agent-checkpoint-postgres"
+          initdb --no-locale --encoding=UTF8 --auth-local=trust --auth-host=reject
+          pg_ctl -o "-k $PGHOST -c listen_addresses=''" -l "$RUNNER_TEMP/agent-checkpoint-postgres.log" -w start
+          trap 'pg_ctl -m fast -w stop' EXIT
+          createdb agent_checkpoint_proof
+          KC_AGENT_PROOF_PG=1 php tests/Integration/prove-checkpoint.php pgsql
