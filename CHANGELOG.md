@@ -7,6 +7,8 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Bind synthetic reconciliation receipts to state updates and verify rollback and replay after reopening SQLite.
+
 - Exercise fenced tool reconciliation, reservation retention and competing resolutions in a SQLite test oracle.
 
 - Establish the English v0.3.0 draft specifications, acceptance oracles and

@@ -39,14 +39,26 @@ def apply(path, report, revision, barrier=None):
     with closing(sqlite3.connect(path)) as db, db:
         if barrier is not None:
             barrier.wait(timeout=5)
-        return db.execute("""
+        updated = db.execute("""
             UPDATE attempt SET state=:next, revision=revision+1
             WHERE tenant=:tenant_id AND correlation=:correlation_id
               AND target=:target_id AND idem=:idempotency_key
               AND attempt=:attempt_id AND fence=:fencing_token
               AND revision=:expected AND state='unknown'
               AND :previous_state='unknown'
-        """, dict(report, next=RESULT[outcome], expected=revision)).rowcount == 1
+              AND NOT EXISTS (
+                  SELECT 1 FROM receipt WHERE tenant=:tenant_id
+                  AND reconciliation=:reconciliation_id
+              )
+        """, dict(report, next=RESULT[outcome], expected=revision)).rowcount
+        if updated != 1:
+            return False
+        # The conditional update and receipt share a transaction. Failed
+        # attempts must neither consume the ID nor leave an advanced revision.
+        db.execute("""INSERT INTO receipt VALUES (
+            :tenant_id, :reconciliation_id, :attempt_id, :resolved_state, :revision
+        )""", dict(report, revision=revision + 1))
+        return True
 
 
 def check(condition, label):
@@ -62,6 +74,9 @@ def run(path):
     validator.validate(report)
     revision = invocation["revision"]
     with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TABLE receipt (
+            tenant TEXT, reconciliation TEXT, attempt TEXT, outcome TEXT,
+            revision INTEGER, PRIMARY KEY (tenant, reconciliation))""")
         db.execute("""CREATE TABLE attempt (
             tenant TEXT, correlation TEXT, target TEXT, idem TEXT, attempt TEXT,
             fence INTEGER, revision INTEGER, state TEXT, reserved INTEGER,
@@ -82,7 +97,23 @@ def run(path):
     escalation = dict(report, resolved_state="still_unknown_escalated", evidence_ref=None,
                       reconciliation_id="rec_escalated")
     validator.validate(escalation)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TRIGGER fail_receipt BEFORE INSERT ON receipt
+                      BEGIN SELECT RAISE(ABORT, 'synthetic receipt failure'); END""")
+    try:
+        apply(path, escalation, revision)
+    except sqlite3.IntegrityError as error:
+        check(str(error) == "synthetic receipt failure", "expected receipt failure")
+    else:
+        raise AssertionError("missing receipt failure")
+    with closing(sqlite3.connect(path)) as db, db:
+        check(db.execute("SELECT revision FROM attempt").fetchone() == (revision,),
+              "attempt update must roll back with the receipt")
+        db.execute("DROP TRIGGER fail_receipt")
     check(apply(path, escalation, revision), "escalation")
+    check(not apply(path, escalation, revision + 1), "replayed escalation")
+    reused = dict(report, reconciliation_id=escalation["reconciliation_id"])
+    check(not apply(path, reused, revision + 1), "conflicting receipt reuse")
     check(not apply(path, report, revision), "stale revision")
     with closing(sqlite3.connect(path)) as db:
         check(db.execute("SELECT state, reserved FROM attempt").fetchone()
@@ -101,7 +132,15 @@ def run(path):
         check(db.execute("SELECT state, revision, reserved FROM attempt").fetchone()
               == ("succeeded" if winners[0] else "failed", revision + 2, 100),
               "winner and reservation")
-    print("PASS 11 schema-valid mismatches, escalation, stale revision, race and replay")
+        receipts = db.execute(
+            "SELECT reconciliation, outcome, revision FROM receipt ORDER BY revision"
+        ).fetchall()
+        winner = report if winners[0] else absent
+        check(receipts == [
+            (escalation["reconciliation_id"], escalation["resolved_state"], revision + 1),
+            (winner["reconciliation_id"], winner["resolved_state"], revision + 2),
+        ], "only successful transitions leave receipts")
+    print("PASS 11 mismatches, receipt rollback, escalation, stale revision, race and replay")
 
 
 if __name__ == "__main__":
