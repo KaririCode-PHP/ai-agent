@@ -18,3 +18,5 @@ official security gate and the release-admission process.
 ## A1 development boundary
 
 The internal lifecycle query cannot dispatch effects, verify authorization, perform reconciliation or persist a state. Only an authenticated, independently verified observation may be classified by a trusted runtime. Selecting an observation enum is not evidence of its fact. Untrusted model output must never choose an observation directly. The complete ASVS assessment and owner-controlled security policy remain outstanding.
+
+The binding reads actor and a verified tenant claim from the host context and compares a target before authorization or dispatch-intent preparation. It does not evaluate authorization policy, verify approval or establish a grant. The checkpoint prepares a new immutable snapshot but does not persist it; no atomic or exactly-once claim is made. See [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md).

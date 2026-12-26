@@ -28,3 +28,6 @@ KC-AI-011-R09,AGENT-NEG-20,Reject malformed Unicode before draft shape validatio
 KC-AI-011-R01,A1-LIFECYCLE-MATRIX,InvocationLifecycleTest evaluates every state and classified observation; not durable runtime,DEVELOPMENT_ONLY
 KC-AI-011-R05,A1-UNKNOWN-TRANSITIONS,InvocationLifecycleTest refuses direct retry and unverifiable terminal state; actual proof resolver absent,DEVELOPMENT_ONLY
 KC-AI-011-R09,A1-STATE-WIRE-SET,InvocationWireStateTest compares backed enum values to schema; no runtime parser,DEVELOPMENT_ONLY
+KC-AI-011-R06,A1-BINDING-COMPARE,AuthorizationBindingTest and InvocationCheckpointTest; no actual policy or tenant adapter,DEVELOPMENT_ONLY
+KC-AI-011-R07,A1-CHECKPOINT-PROPOSAL,InvocationCheckpointTest; no durable CAS or key reservation,DEVELOPMENT_ONLY
+KC-AI-011-R09,A1-TARGET-BOUNDARY,InvocationTargetTest; no wire parser or proof verifier,DEVELOPMENT_ONLY

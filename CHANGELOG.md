@@ -7,6 +7,8 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Capture the authenticated request binding with the published Contract and Serializer, require a fresh matching binding for sensitive checkpoint transitions, and prepare immutable revision-checked candidates without claiming durable CAS or dispatch.
+
 - Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.
 - Establish pinned DevKit root configuration and runtime development CI.
 

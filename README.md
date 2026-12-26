@@ -41,14 +41,15 @@ The proposed component defines the following capabilities:
 
 ## Requirements
 
-- PHP ^8.4 for the internal lifecycle policy and local DevKit checks.
+- PHP ^8.4 for the internal lifecycle, binding and checkpoint policy and local DevKit checks.
 - [KaririCode Specification 4.9.0](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
-- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for applicable shared abstractions.
+- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for trusted context and identity.
+- [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer) for RFC 8785 canonical JSON.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation
 
-This repository holds design artifacts and the first internal lifecycle policy. It is not published on Packagist. To examine the development candidate:
+This repository holds design artifacts and internal lifecycle, binding and checkpoint preparation code. It is not published on Packagist. To examine the development candidate:
 
 ```bash
 git clone https://github.com/KaririCode-PHP/ai-agent.git
@@ -56,7 +57,7 @@ cd ai-agent
 ```
 
 While the initial proposal is under review, check out its pull request branch
-to access the draft files. The Composer manifest exports the component namespace for development. The lifecycle types are internal and not an admitted public API.
+to access the draft files. The Composer manifest exports the component namespace for development. The lifecycle and checkpoint types are internal and not an admitted public API.
 
 ## Usage
 
@@ -74,7 +75,7 @@ or production credentials.
 
 ## Limits
 
-A partial internal runtime classifies the next invocation state from established facts. It has no effect handler, queue worker, persistent state store, policy verifier, evidence verifier or tool executor. A state query is not an execution permit. Runtime authorization, concurrency and external effects are not proven. This is not a certified implementation.
+A partial internal runtime classifies the next invocation state from established facts, captures a context-bound request and prepares immutable checkpoint changes. It has no effect handler, queue worker, persistent state store, policy verifier, evidence verifier or tool executor. A state query is not an execution permit. Runtime authorization, concurrency and external effects are not proven. This is not a certified implementation.
 
 ## Architecture
 
@@ -140,6 +141,7 @@ The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
 - [Traceability](tests/traceability.csv)
 - [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
 - [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md)
+- [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md)
 - [Admission plan](docs/quality/ADMISSION.md)
 - [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
 
