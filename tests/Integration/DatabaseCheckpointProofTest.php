@@ -10,6 +10,7 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\DatabaseCheckpointProofStore;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofOutcome;
+use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofSchema;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\Contract\Security\Identity;
 use KaririCode\Database\Contract\Connection;
@@ -29,9 +30,8 @@ final class DatabaseCheckpointProofTest extends TestCase
     protected function setUp(): void
     {
         $this->database = (new ConnectionFactory())->createConnection(new ConnectionParams(driver: 'pdo_sqlite'));
-        $ddl = file_get_contents(__DIR__ . '/../fixtures/checkpoint-proof.sql');
-        self::assertIsString($ddl);
-        $this->database->executeStatement($ddl);
+        $this->database->executeStatement('PRAGMA foreign_keys = ON');
+        ProofSchema::install($this->database);
         $this->fixture = new CheckpointFixture();
         $this->store = new DatabaseCheckpointProofStore($this->database, $this->fixture->context);
     }

@@ -86,7 +86,7 @@ jobs:
           python tests/validate_schemas.py
           python tests/check_reconciliation.py
           python -O tests/check_reconciliation.py
-      - name: Prove durable checkpoint uniqueness and CAS on real isolated databases
+      - name: Prove durable checkpoint and cooperative outbox on real isolated databases
         run: |
           set -euo pipefail
           php tests/Integration/prove-checkpoint.php sqlite

@@ -10,6 +10,7 @@ enum ProofOutcome
     case Inserted;
     case Replayed;
     case Saved;
+    case Delivered;
     case Conflict;
     case Denied;
     case Unconfirmed;

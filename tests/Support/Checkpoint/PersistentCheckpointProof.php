@@ -68,7 +68,7 @@ final readonly class PersistentCheckpointProof
     {
         $fixture = new CheckpointFixture(tenant: 'tenant-after-commit');
         $record = $fixture->record();
-        $this->killWorker(function () use ($fixture, $record): void {
+        CheckpointProcessCrash::run(function () use ($fixture, $record): void {
             self::require((new DatabaseCheckpointProofStore($this->database->open(), $fixture->context))->register($record, $fixture->at) === ProofOutcome::Inserted);
         });
 
@@ -83,12 +83,12 @@ final readonly class PersistentCheckpointProof
         $record = $fixture->record();
         self::require((new DatabaseCheckpointProofStore($this->database->open(), $fixture->context))->register($record, $fixture->at) === ProofOutcome::Inserted);
 
-        $this->killWorker(function () use ($record): void {
+        CheckpointProcessCrash::run(function () use ($record): void {
             $writer = $this->database->open();
             $writer->beginTransaction();
             self::require($writer->executeStatement('UPDATE kc_ai_checkpoint_proof SET state = ? WHERE tenant_id = ? AND invocation_id = ?', ['denied', $record->binding->tenantId, $record->identity->invocationId]) === 1);
             // Deliberately terminate while the real DBAL transaction is open.
-            self::require(posix_kill(posix_getpid(), SIGKILL));
+            CheckpointProcessCrash::terminate();
         });
 
         $row = $this->database->open()->executeQuery('SELECT state, revision FROM kc_ai_checkpoint_proof WHERE tenant_id = ?', [$record->binding->tenantId])->fetchNumeric();
@@ -102,20 +102,6 @@ final readonly class PersistentCheckpointProof
         $counts = array_count_values($results);
         self::require($counts === [$winner->name => 1, $loser->name => \count($results) - 1]
             || $counts === [$loser->name => \count($results) - 1, $winner->name => 1]);
-    }
-
-    private function killWorker(\Closure $work): void
-    {
-        $pid = pcntl_fork();
-        self::require($pid >= 0);
-        if ($pid === 0) {
-            $work();
-            self::require(posix_kill(posix_getpid(), SIGKILL));
-            exit(1);
-        }
-
-        $status = CheckpointProcessWait::status($pid);
-        self::require(pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGKILL);
     }
 
     private static function require(bool $condition): void

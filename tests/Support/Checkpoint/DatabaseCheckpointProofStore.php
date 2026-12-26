@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Support\Checkpoint;
 
+use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Invocation\CheckpointOutcome;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
@@ -25,11 +26,14 @@ final readonly class DatabaseCheckpointProofStore
 {
     private const string INSERT = 'INSERT INTO kc_ai_checkpoint_proof (tenant_id, invocation_id, correlation_id, idempotency_key, attempt_id, actor_id, action, resource, tool, arguments_digest, request_hash, expires_at, state, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING';
     private const string COMPARE = 'SELECT actor_id, action, resource, tool, arguments_digest, request_hash FROM kc_ai_checkpoint_proof WHERE tenant_id = ? AND idempotency_key = ?';
+    private const string INTENT = 'INSERT INTO kc_ai_outbox_proof (tenant_id, invocation_id, attempt_id, idempotency_key, request_hash, dispatch_revision, status) VALUES (?, ?, ?, ?, ?, ?, ?)';
     private const string UPDATE = 'UPDATE kc_ai_checkpoint_proof SET state = ?, revision = ? WHERE tenant_id = ? AND invocation_id = ? AND correlation_id = ? AND idempotency_key = ? AND attempt_id = ? AND actor_id = ? AND action = ? AND resource = ? AND tool = ? AND arguments_digest = ? AND request_hash = ? AND expires_at = ? AND state = ? AND revision = ?';
 
+    /** @param (Closure(): void)|null $afterIntent Synthetic fault-injection only. */
     public function __construct(
         private Connection $connection,
         private ContextStorage $context,
+        private ?Closure $afterIntent = null,
     ) {}
 
     public function register(InvocationCheckpoint $checkpoint, DateTimeImmutable $at): ProofOutcome
@@ -78,7 +82,7 @@ final readonly class DatabaseCheckpointProofStore
             $next = $proposal->replacement;
 
             return self::confirmed($this->connection->transactional(
-                fn(Connection $writer): ProofOutcome => $this->update($writer, $checkpoint, $next),
+                fn(Connection $writer): ProofOutcome => $this->persistTransition(writer: $writer, old: $checkpoint, next: $next, observation: $observation),
             ));
         } catch (\Throwable) {
             return ProofOutcome::Unconfirmed;
@@ -116,6 +120,34 @@ final readonly class DatabaseCheckpointProofStore
         $stored = $writer->executeQuery(self::COMPARE, [$checkpoint->binding->tenantId, $checkpoint->identity->idempotencyKey])->fetchNumeric();
 
         return $stored === StoredCheckpointProof::request($checkpoint) ? ProofOutcome::Replayed : ProofOutcome::Conflict;
+    }
+
+    /**
+     * In this synthetic proof, the dispatch-intent transition and its outbox
+     * row are one transaction. No external effect has been sent.
+     */
+    private function persistTransition(
+        Connection $writer,
+        InvocationCheckpoint $old,
+        InvocationCheckpoint $next,
+        InvocationObservation $observation,
+    ): ProofOutcome {
+        $result = $this->update($writer, $old, $next);
+        if ($result === ProofOutcome::Saved && $observation === InvocationObservation::DispatchIntentCommitted) {
+            $count = $writer->executeStatement(
+                sql: self::INTENT,
+                params: [...OutboxRowProof::identity($next), 'pending'],
+                types: [5 => ParameterType::INTEGER->value],
+            );
+            if ($count !== 1) {
+                throw new \LogicException('Checkpoint proof outbox insert failed.');
+            }
+            if ($this->afterIntent !== null) {
+                ($this->afterIntent)();
+            }
+        }
+
+        return $result;
     }
 
     private function update(Connection $writer, InvocationCheckpoint $old, InvocationCheckpoint $next): ProofOutcome

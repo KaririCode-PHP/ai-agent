@@ -61,7 +61,7 @@ to access the draft files. The Composer manifest exports the component namespace
 
 ## Usage
 
-Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md).
+Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases and a synthetic cooperative outbox/inbox transaction; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
 
 ```bash
 python3 -m venv .venv
@@ -143,6 +143,7 @@ The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
 - [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md)
 - [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md)
 - [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md)
+- [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md)
 - [Admission plan](docs/quality/ADMISSION.md)
 - [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
 

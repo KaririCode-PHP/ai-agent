@@ -48,17 +48,16 @@ final readonly class ProofConnection
     {
         $connection = (new ConnectionFactory())->createConnection($this->params);
         $connection->executeStatement($this->file === null ? "SET lock_timeout = '15s'" : 'PRAGMA busy_timeout = 15000');
+        if ($this->file !== null) {
+            $connection->executeStatement('PRAGMA foreign_keys = ON');
+        }
 
         return $connection;
     }
 
     public function provision(): void
     {
-        $ddl = file_get_contents(__DIR__ . '/../../fixtures/checkpoint-proof.sql');
-        if ($ddl === false) {
-            throw new \RuntimeException('Missing checkpoint proof fixture.');
-        }
-        $this->open()->executeStatement($ddl);
+        ProofSchema::install($this->open());
     }
 
     public function remove(): void

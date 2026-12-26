@@ -76,7 +76,7 @@ Use a disposable proof database only:
 php tests/Integration/prove-checkpoint.php sqlite
 ```
 
-The development CI also provisions a fresh isolated local PostgreSQL server,
+The proof entry point also runs the subsequent [A2 cooperative outbox proof](A2-OUTBOX-PROOF.md). The development CI provisions a fresh isolated local PostgreSQL server,
 using a unique UNIX socket directory, disabled TCP listening and a dedicated
 database named `agent_checkpoint_proof`. With that disposable server only,
 the proof accepts `KC_AGENT_PROOF_PG=1` and its local PGHOST/USER values:
