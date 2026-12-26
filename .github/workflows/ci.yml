@@ -13,6 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  GH_CLI_VERSION: '2.108.0'
+  GH_CLI_SHA256: '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e'
+  KCODE_TAG_OBJECT: '3cd056744d6cd06b6498ebbc518e43fb0170eb87'
+  KCODE_SOURCE_COMMIT: 'c75a510b96f5e487deff481584792ab7a89f9ca4'
+  KCODE_BUNDLE_SHA256: '8dc7e2679de1a78543bc85c398021f93846ca2a6ebbf4941b6ad40e0a8bb23b9'
   KCODE_VERSION: '1.12.1'
   KCODE_SHA256: 'e7c564952a0228fef8ac0a44e822c047ee2dce76ae76c5fa28a7df16475c42b2'
 
@@ -40,29 +45,29 @@ jobs:
           composer validate --strict
           composer install --no-interaction --no-plugins --no-scripts
           composer audit --locked --abandoned=fail --no-plugins --no-scripts
-      - name: Verify and execute the official DevKit artifact
+      - name: Verify and install the admitted DevKit artifact
+        run: bash tools/ci/install-admitted-devkit.sh
+      - name: Execute the official DevKit development gates
         run: |
-          curl --retry 3 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --max-time 30 -fsSL "https://github.com/KaririCode-PHP/devkit/releases/download/v${KCODE_VERSION}/kcode.phar" -o "$RUNNER_TEMP/kcode.phar"
-          echo "${KCODE_SHA256}  $RUNNER_TEMP/kcode.phar" | sha256sum -c -
-          php "$RUNNER_TEMP/kcode.phar" --no-docker init
+          kcode --no-docker init
           composer audit --locked --working-dir=.kcode --abandoned=fail --no-plugins --no-scripts
-          php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan --self-test
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:lint
-          php "$RUNNER_TEMP/kcode.phar" --no-docker secret:scan
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:examples:run --json
-          php "$RUNNER_TEMP/kcode.phar" --no-docker security
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:verify
-          php "$RUNNER_TEMP/kcode.phar" --no-docker docs:references
-          php "$RUNNER_TEMP/kcode.phar" --no-docker quality
-          php "$RUNNER_TEMP/kcode.phar" --no-docker test --coverage
-          php "$RUNNER_TEMP/kcode.phar" --no-docker complexity src
-          php "$RUNNER_TEMP/kcode.phar" --no-docker perf:audit
-          php "$RUNNER_TEMP/kcode.phar" --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=0
-          php "$RUNNER_TEMP/kcode.phar" --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
+          kcode --no-docker secret:scan --self-test
+          kcode --no-docker docs:lint
+          kcode --no-docker secret:scan
+          kcode --no-docker docs:examples:run --json
+          kcode --no-docker security
+          kcode --no-docker docs:verify
+          kcode --no-docker docs:references
+          kcode --no-docker quality
+          kcode --no-docker test --coverage
+          kcode --no-docker complexity src
+          kcode --no-docker perf:audit
+          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=0
+          kcode --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
       - name: Record the deliberately unadmitted declaration check (ADR-003)
         run: |
           status=0
-          php "$RUNNER_TEMP/kcode.phar" --no-docker spec:check --json > "$RUNNER_TEMP/spec-check.json" || status=$?
+          kcode --no-docker spec:check --json > "$RUNNER_TEMP/spec-check.json" || status=$?
           cat "$RUNNER_TEMP/spec-check.json"
           test "$status" -eq 1
           jq -e '
