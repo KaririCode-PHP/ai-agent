@@ -1,4 +1,4 @@
-"""KC-AI-011 R05/R07/R08. Synthetic fenced tool attempt, no external effects."""
+"""KC-AI-011 R05/R07/R08/R10. Synthetic fenced tool attempt, no external effects."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -16,6 +16,7 @@ TARGET = "call_synthetic_001"
 PROOFS = {
     "ev_synthetic_001": ("tenant_alpha", TARGET, "att_synthetic_001", "confirmed_succeeded"),
     "ev_absent": ("tenant_alpha", TARGET, "att_synthetic_001", "confirmed_absent"),
+    "ev_beta": ("tenant_beta", TARGET, "att_synthetic_001", "confirmed_succeeded"),
 }
 RESULT = {
     "confirmed_succeeded": "succeeded",
@@ -92,12 +93,25 @@ def run(path):
         db.execute("""INSERT INTO attempt SELECT 'tenant_beta', correlation, target, idem,
                       attempt, fence, revision, state, reserved FROM attempt""")
     foreign = dict(report, tenant_id="tenant_beta")
-    validator.validate(foreign)
-    check(not apply(path, foreign, revision), "cross-tenant proof reuse")
-    with closing(sqlite3.connect(path)) as db, db:
-        check(db.execute("SELECT state, revision, reserved FROM attempt WHERE tenant='tenant_beta'").fetchone()
-              == ("unknown", revision, 100), "foreign reservation unchanged")
-        db.execute("DELETE FROM attempt WHERE tenant='tenant_beta'")
+    inverse = dict(report, evidence_ref="ev_beta")
+    for changed in (foreign, inverse):
+        validator.validate(changed)
+        check(not apply(path, changed, revision), "cross-tenant proof reuse")
+    with closing(sqlite3.connect(path)) as db:
+        check(db.execute("SELECT tenant, state, revision, reserved FROM attempt ORDER BY tenant").fetchall()
+              == [("tenant_alpha", "unknown", revision, 100), ("tenant_beta", "unknown", revision, 100)],
+              "both reservations unchanged")
+        check(db.execute("SELECT COUNT(*) FROM receipt").fetchone() == (0,), "no foreign receipt")
+    # A valid independent proof for either tenant must work. In particular,
+    # refusing every beta dispatch cannot satisfy the negative controls above.
+    beta = dict(foreign, evidence_ref="ev_beta", reconciliation_id="rec_escalated")
+    validator.validate(beta)
+    check(apply(path, beta, revision), "legitimate beta reconciliation")
+    check(not apply(path, beta, revision + 1), "terminal beta replay")
+    with closing(sqlite3.connect(path)) as db:
+        check(db.execute("SELECT tenant, state, revision, reserved FROM attempt ORDER BY tenant").fetchall()
+              == [("tenant_alpha", "unknown", revision, 100), ("tenant_beta", "succeeded", revision + 1, 100)],
+              "beta transition leaves alpha reservation unchanged")
     for key, value in {
         "tenant_id": "other", "correlation_id": "other", "target_id": "other",
         "attempt_id": "other", "idempotency_key": "other", "target_type": "agent_run",
@@ -121,7 +135,7 @@ def run(path):
     else:
         raise AssertionError("missing receipt failure")
     with closing(sqlite3.connect(path)) as db, db:
-        check(db.execute("SELECT revision FROM attempt").fetchone() == (revision,),
+        check(db.execute("SELECT revision FROM attempt WHERE tenant='tenant_alpha'").fetchone() == (revision,),
               "attempt update must roll back with the receipt")
         db.execute("DROP TRIGGER fail_receipt")
     check(apply(path, escalation, revision), "escalation")
@@ -130,7 +144,7 @@ def run(path):
     check(not apply(path, reused, revision + 1), "conflicting receipt reuse")
     check(not apply(path, report, revision), "stale revision")
     with closing(sqlite3.connect(path)) as db:
-        check(db.execute("SELECT state, reserved FROM attempt").fetchone()
+        check(db.execute("SELECT state, reserved FROM attempt WHERE tenant='tenant_alpha'").fetchone()
               == ("unknown", 100), "preserve unknown across reopen")
     absent = dict(report, resolved_state="confirmed_absent", evidence_ref="ev_absent",
                   reconciliation_id="rec_absent")
@@ -143,18 +157,23 @@ def run(path):
     check(sum(winners) == 1, "one winner")
     check(not apply(path, report, revision + 2), "terminal replay")
     with closing(sqlite3.connect(path)) as db:
-        check(db.execute("SELECT state, revision, reserved FROM attempt").fetchone()
+        check(db.execute("SELECT state, revision, reserved FROM attempt WHERE tenant='tenant_alpha'").fetchone()
               == ("succeeded" if winners[0] else "failed", revision + 2, 100),
               "winner and reservation")
         receipts = db.execute(
-            "SELECT reconciliation, outcome, revision FROM receipt ORDER BY revision"
+            "SELECT reconciliation, outcome, revision FROM receipt WHERE tenant='tenant_alpha' ORDER BY revision"
         ).fetchall()
         winner = report if winners[0] else absent
         check(receipts == [
             (escalation["reconciliation_id"], escalation["resolved_state"], revision + 1),
             (winner["reconciliation_id"], winner["resolved_state"], revision + 2),
-        ], "only successful transitions leave receipts")
-    print("PASS cross-tenant proof isolation, 11 mismatches, receipt rollback, escalation, stale revision, race and replay")
+        ], "only successful alpha transitions leave receipts")
+        check(db.execute("SELECT state, revision, reserved FROM attempt WHERE tenant='tenant_beta'").fetchone()
+              == ("succeeded", revision + 1, 100), "alpha transitions leave beta reservation unchanged")
+        check(db.execute("SELECT reconciliation, outcome, revision FROM receipt WHERE tenant='tenant_beta'").fetchall()
+              == [(beta["reconciliation_id"], beta["resolved_state"], revision + 1)],
+              "same reconciliation ID is tenant-scoped")
+    print("PASS bidirectional tenant proof isolation, legitimate tenant reconciliation, 11 mismatches, receipt rollback, escalation, stale revision, race and replay")
 
 
 if __name__ == "__main__":

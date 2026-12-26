@@ -36,3 +36,4 @@ KC-AI-011-R03,A1-DBAL-PROCESS-DEATH,Development-only before/after commit process
 KC-AI-011-R03,A2-OUTBOX-ATOMIC-INTENT,Development-only checkpoint/outbox transaction and before-after commit process death,DEVELOPMENT_ONLY
 KC-AI-011-R07,A2-COOPERATIVE-INBOX,Development-only real local database receipt and counter races and acknowledgement crash boundaries,DEVELOPMENT_ONLY
 KC-AI-011-R05,A2-PENDING-UNKNOWN,Development-only unknown checkpoint refuses local pending intent delivery,DEVELOPMENT_ONLY
+KC-AI-011-R10,RECONCILIATION-TENANT-PROOF-ORACLE,"Synthetic independent tenant proofs with colliding dispatch and receipt identifiers; no production resolver",DEVELOPMENT_ONLY

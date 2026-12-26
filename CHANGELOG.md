@@ -6,6 +6,7 @@ for released APIs and Conventional Commits.
 ## [Unreleased]
 
 - Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
+- Verify legitimate independent reconciliation and bidirectional proof rejection for colliding tenant records, including receipt isolation.
 
 - Verify the signed DevKit tag and build provenance with a SHA-256-pinned independent CLI before development gates.
 
