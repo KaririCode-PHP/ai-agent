@@ -7,6 +7,8 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Exercise fenced tool reconciliation, reservation retention and competing resolutions in a SQLite test oracle.
+
 - Establish the English v0.3.0 draft specifications, acceptance oracles and
   component ownership before runtime implementation.
 - Document the applicable KaririCode Specification and evidence requirements.
