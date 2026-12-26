@@ -54,3 +54,5 @@ jobs:
           python -m pip install --disable-pip-version-check --no-deps -r tests/requirements.txt
           python -m pip check
           python tests/validate_schemas.py
+          python tests/check_reconciliation.py
+          python -O tests/check_reconciliation.py
