@@ -33,6 +33,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: xdebug
+          extensions: pdo_sqlite, pdo_pgsql, pcntl, posix
           tools: composer:2.11.4
       - name: Validate manifest and audit the lock
         run: |
@@ -85,3 +86,15 @@ jobs:
           python tests/validate_schemas.py
           python tests/check_reconciliation.py
           python -O tests/check_reconciliation.py
+      - name: Prove durable checkpoint uniqueness and CAS on real isolated databases
+        run: |
+          set -euo pipefail
+          php tests/Integration/prove-checkpoint.php sqlite
+          export PATH="$(pg_config --bindir):$PATH"
+          export PGHOST="$(mktemp -d)"
+          export PGDATA="$RUNNER_TEMP/agent-checkpoint-postgres"
+          initdb --no-locale --encoding=UTF8 --auth-local=trust --auth-host=reject
+          pg_ctl -o "-k $PGHOST -c listen_addresses=''" -l "$RUNNER_TEMP/agent-checkpoint-postgres.log" -w start
+          trap 'pg_ctl -m fast -w stop' EXIT
+          createdb agent_checkpoint_proof
+          KC_AGENT_PROOF_PG=1 php tests/Integration/prove-checkpoint.php pgsql

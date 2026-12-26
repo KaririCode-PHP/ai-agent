@@ -7,6 +7,8 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Add a development-only Database proof of durable tenant-scoped key uniqueness, strict compare-and-swap, process-death recovery and cross-tenant denial. No production persistence adapter is released.
+
 - Capture the authenticated request binding with the published Contract and Serializer, require a fresh matching binding for sensitive checkpoint transitions, and prepare immutable revision-checked candidates without claiming durable CAS or dispatch.
 
 - Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.

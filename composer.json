@@ -74,5 +74,8 @@
         "kariricode": {
             "spec": "4.9.0"
         }
+    },
+    "require-dev": {
+        "kariricode/database": "^5.1.1"
     }
 }

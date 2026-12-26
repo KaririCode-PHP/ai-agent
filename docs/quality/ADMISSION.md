@@ -14,7 +14,7 @@ pinned Specification revision. This is a plan, not a release quality record.
 | Architecture | ARFA level reviewer and behavioral evidence, fail-closed admission | NOT_RUN; level not declared |
 | Supply chain | Pinned tools/locks; verified PHAR; read-only CI; SHA-pinned actions; dependency audit, SBOM, admitted artifact provenance and signed tag | Development dependency lock, audits and SBOM; signed release admission NOT_RUN |
 
-Root tool configurations and lockfiles accompany the first internal policy. See [A1 lifecycle policy](A1-LIFECYCLE-POLICY.md) and [A1 binding and checkpoint candidate](A1-BINDING-CHECKPOINT.md).
+Root tool configurations and lockfiles accompany the first internal policy. See [A1 lifecycle policy](A1-LIFECYCLE-POLICY.md), [A1 binding and checkpoint candidate](A1-BINDING-CHECKPOINT.md), and [A1 persistence proof](A1-PERSISTENCE-PROOF.md).
 For release, record individual check commands, budgets, measured values and
 raw evidence in `docs/quality/QD-V490-COMPLIANCE.md`, including manual G2/G3
 review. Use official commands discovered from the pinned DevKit, not invented

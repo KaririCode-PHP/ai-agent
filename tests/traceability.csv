@@ -31,3 +31,5 @@ KC-AI-011-R09,A1-STATE-WIRE-SET,InvocationWireStateTest compares backed enum val
 KC-AI-011-R06,A1-BINDING-COMPARE,AuthorizationBindingTest and InvocationCheckpointTest; no actual policy or tenant adapter,DEVELOPMENT_ONLY
 KC-AI-011-R07,A1-CHECKPOINT-PROPOSAL,InvocationCheckpointTest; no durable CAS or key reservation,DEVELOPMENT_ONLY
 KC-AI-011-R09,A1-TARGET-BOUNDARY,InvocationTargetTest; no wire parser or proof verifier,DEVELOPMENT_ONLY
+KC-AI-011-R07,A1-DBAL-CAS-PROOF,Development-only real DBAL unique key and conditional update races; no production storage adapter,DEVELOPMENT_ONLY
+KC-AI-011-R03,A1-DBAL-PROCESS-DEATH,Development-only before/after commit process-death proof; no checkpoint reconstitution API,DEVELOPMENT_ONLY
