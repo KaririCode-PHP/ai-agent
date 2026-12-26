@@ -33,8 +33,9 @@ exception code is allocated by this slice. ARFA and ASVS levels remain
 undeclared per the accepted shared admission ADR. The actual external
 owner-controlled security policy is still required.
 
-Development verification uses the official pinned DevKit 1.12.1 with checksum
-from the existing CI. The lock and all configuration thresholds are committed.
+The original lifecycle slice used the official pinned DevKit 1.12.1. Current
+development verification follows the admitted DevKit 1.13.0 pins in CI; the
+original recorded evidence is not rewritten. The lock and all configuration thresholds are committed.
 The development workflow runs the same official quality, coverage, mutation,
 algorithm and documentation checks on both PHP versions. Passing those
 checks does not imply complete admission. Independent G2/G3 review and G6

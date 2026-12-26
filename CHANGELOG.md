@@ -5,6 +5,8 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.
+
 - Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
 - Verify legitimate independent reconciliation and bidirectional proof rejection for colliding tenant records, including receipt isolation.
 

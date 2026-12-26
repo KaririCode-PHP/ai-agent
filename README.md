@@ -6,7 +6,7 @@
 [![Status](https://img.shields.io/badge/status-specification%20draft-orange)](#limits)
 [![ARFA](https://img.shields.io/badge/ARFA-1.3%20target-blue)](#conformance)
 [![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
-[![Spec](https://img.shields.io/badge/Spec-4.9.0-blue)](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e)
+[![Spec](https://img.shields.io/badge/Spec-4.10.0%20target-blue)](https://github.com/KaririCode-PHP/specification/tree/2e04f0f1a913da6c5cb54253953eaa80fae3eb3e)
 
 Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
 
@@ -42,7 +42,7 @@ The proposed component defines the following capabilities:
 ## Requirements
 
 - PHP ^8.4 for the internal lifecycle, binding and checkpoint policy and local DevKit checks.
-- [KaririCode Specification 4.9.0](https://github.com/KaririCode-PHP/specification/tree/d65c082fabee0f950452ce92a07cff472a04cc9e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
+- [KaririCode Specification 4.10.0](https://github.com/KaririCode-PHP/specification/tree/2e04f0f1a913da6c5cb54253953eaa80fae3eb3e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
 - [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for trusted context and identity.
 - [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer) for RFC 8785 canonical JSON.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
@@ -101,7 +101,7 @@ mandatory dependencies on them.
 
 | Standard | Status |
 | --- | --- |
-| Specification 4.9.0 | Design baseline; runtime admission pending |
+| Specification 4.10.0 | Normative target; package verification declaration stays at 4.9.0 pending full admission evidence |
 | ARFA 1.3 | No level declared |
 | ASVS 5.0 | No level declared |
 | Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
