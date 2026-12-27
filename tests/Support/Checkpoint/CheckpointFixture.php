@@ -63,7 +63,7 @@ final readonly class CheckpointFixture
             expectedRevision: $record->revision,
             observation: $observation,
             lifecycle: new InvocationLifecycle(),
-            recheck: new InvocationRecheck(context: $this->context, target: $record->binding->target, at: $this->at),
+            recheck: new InvocationRecheck(context: $this->context, target: $record->binding->target, now: fn(): DateTimeImmutable => $this->at),
         )->replacement ?? throw new \LogicException('Invalid transition in proof fixture.');
     }
 }

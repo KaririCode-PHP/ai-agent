@@ -70,7 +70,7 @@ final readonly class DatabaseCheckpointProofStore
                 expectedRevision: $expected,
                 observation: $observation,
                 lifecycle: new InvocationLifecycle(),
-                recheck: new InvocationRecheck(context: $this->context, target: $checkpoint->binding->target, at: $at),
+                recheck: new InvocationRecheck(context: $this->context, target: $checkpoint->binding->target, now: static fn(): DateTimeImmutable => $at),
             );
             if ($proposal->outcome === CheckpointOutcome::RevisionConflict) {
                 return ProofOutcome::Conflict;
