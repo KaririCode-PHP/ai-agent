@@ -64,7 +64,7 @@ jobs:
           kcode --no-docker test --coverage
           kcode --no-docker complexity src
           kcode --no-docker perf:audit
-          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=0
+          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=10
           kcode --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
       - name: Record the deliberately unadmitted declaration check (ADR-003)
         run: |
