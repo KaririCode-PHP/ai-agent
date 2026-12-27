@@ -81,3 +81,15 @@ not the acceptance set: every valid UTF-8 code point occupies at most four
 bytes, and the subsequent encoding and character-length checks still reject
 all invalid or excessive input. Keep the tighter prefilter for resource
 protection. No mutator exclusion or score adjustment is applied.
+
+## Mutation review of the UTF-8 prefilter
+
+At ad1795b the surviving IncrementInteger mutant in InvocationText changes
+the preliminary byte ceiling from four to five times the character limit.
+A valid UTF-8 scalar takes one to four bytes. Any valid input above four
+times the limit necessarily exceeds the character limit checked by mb_strlen.
+Invalid input fails mb_check_encoding. For the positive bounded limits used
+by the callers, the mutant therefore changes work on rejected input but
+cannot change the Boolean result. Keep the stricter prefilter and include
+the survivor in the reported score. This argument covers functional
+equivalence only and makes no timing claim.

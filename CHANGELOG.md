@@ -5,6 +5,8 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Exercise expiry on initial delivery and replay, reject duplicate effect evidence and document the UTF-8 byte prefilter mutation.
+
 - Read the host clock on every authorization and dispatch binding check, including reused rechecks.
 
 - Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.

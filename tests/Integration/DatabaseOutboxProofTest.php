@@ -131,6 +131,33 @@ final class DatabaseOutboxProofTest extends TestCase
         self::assertFalse($this->effectCount());
     }
 
+    #[Test]
+    #[Group('fail-closed')]
+    public function expiredWorkerCannotDeliverOrReadAnExistingReceipt(): void
+    {
+        $running = $this->running();
+        $expiry = $running->binding->expiresAt;
+        self::assertSame(ProofOutcome::Denied, $this->outbox->deliver($running, $expiry));
+        self::assertSame('pending', $this->outboxStatus());
+        self::assertSame(0, $this->inboxCount());
+        self::assertFalse($this->effectCount());
+        self::assertSame(ProofOutcome::Delivered, $this->outbox->deliver($running, $this->fixture->at));
+        self::assertSame(ProofOutcome::Denied, $this->outbox->deliver($running, $expiry));
+        self::assertSame(1, $this->effectCount());
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function duplicateEffectEvidenceCannotConfirmReplay(): void
+    {
+        $running = $this->running();
+        self::assertSame(ProofOutcome::Delivered, $this->outbox->deliver($running, $this->fixture->at));
+        $this->database->executeStatement('UPDATE kc_ai_effect_proof SET effect_count = 2');
+        self::assertSame(ProofOutcome::Unconfirmed, $this->outbox->deliver($running, $this->fixture->at));
+        self::assertSame(2, $this->effectCount());
+        self::assertSame(['running', 2], $this->checkpointState());
+    }
+
     private function authorized(): InvocationCheckpoint
     {
         $record = $this->fixture->record();
