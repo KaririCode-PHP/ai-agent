@@ -18,6 +18,10 @@ for released APIs and Conventional Commits.
 
 ### Added
 
+- Clarify the unreleased internal Agent scope, locked development install
+  and deterministic immutable-value preview in the README. No public runtime
+  capability or admission is claimed.
+
 - Extend the development-only Database proof with atomic dispatch-intent enqueue, a cooperative inbox and local counter, exact replay, unknown-state refusal and process-death boundaries. No production outbox or external dispatch capability is introduced.
 
 - Add a development-only Database proof of durable tenant-scoped key uniqueness, strict compare-and-swap, process-death recovery and cross-tenant denial. No production persistence adapter is released.

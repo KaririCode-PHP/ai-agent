@@ -3,14 +3,14 @@
 [![CI](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.4-777BB4)](composer.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Status](https://img.shields.io/badge/status-specification%20draft-orange)](#limits)
+[![Status](https://img.shields.io/badge/status-internal%20development-orange)](#limits)
 [![ARFA](https://img.shields.io/badge/ARFA-1.3%20target-blue)](#conformance)
 [![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
 [![Spec](https://img.shields.io/badge/Spec-4.10.1%20target-blue)](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e)
 
 Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
 
-**Specification draft v0.3.0; partial runtime development.** Intended namespace: `KaririCode\AI\Agent`. No PHP API or Composer package has been released.
+**Unreleased v0.3.0 design and internal development candidate.** The namespace presently contains internal PHP lifecycle and immutable checkpoint-preparation types; there is no supported public Agent API, packaged runtime or admitted Composer release.
 
 ## Contents
 
@@ -32,34 +32,89 @@ Bounded agent orchestration, authorization binding, durable checkpoints and reco
 
 ## Overview
 
-The proposed component defines the following capabilities:
+The approved design targets the following capabilities; this is not an implemented feature list:
 
 - Explicit invocation lifecycle with absorbing terminal states and a nonterminal unknown state.
 - Separation of model proposals, authorized decisions and executed effects.
 - Persistent idempotency keys, canonical request digests, revisions and cooperative fencing.
 - Independent reconciliation evidence; no blind retries or inferred cancellation.
 
+The current candidate contains internal lifecycle classification and immutable
+request/checkpoint value types. Separate development fixtures demonstrate
+durable state and cooperative local outbox/inbox behavior on disposable
+databases. The fixtures are not production services, and the internal
+types are not a supported application-facing execution API. See
+[A1 binding and checkpoint](docs/quality/A1-BINDING-CHECKPOINT.md),
+[A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and
+[A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
+
 ## Requirements
 
-- PHP ^8.4 for the internal lifecycle, binding and checkpoint policy and local DevKit checks.
+- PHP ^8.4 and Composer for the candidate's internal development types,
+  locked dependencies and documentation checks.
 - [KaririCode Specification 4.10.1](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
-- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) for trusted context and identity.
-- [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer) for RFC 8785 canonical JSON.
+- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) 2.17.2
+  and [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer/releases/tag/v4.0.0)
+  4.0.0 as selected by the current Composer lock. The lock also selects
+  Exception 2.2.2 transitively through Serializer. These are the candidate's
+  existing dependencies, not evidence of Agent admission.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation
 
-This repository holds design artifacts and internal lifecycle, binding and checkpoint preparation code. It is not published on Packagist. To examine the development candidate:
+There is no admitted release or supported Packagist install command. To
+inspect the internal development candidate preserved in
+[PR #7](https://github.com/KaririCode-PHP/ai-agent/pull/7), clone its working
+branch and install its committed Composer lock:
 
 ```bash
-git clone https://github.com/KaririCode-PHP/ai-agent.git
+git clone --branch work/ai-integration https://github.com/KaririCode-PHP/ai-agent.git
 cd ai-agent
+composer install --no-interaction --no-plugins --no-scripts
 ```
 
-While the initial proposal is under review, check out its pull request branch
-to access the draft files. The Composer manifest exports the component namespace for development. The lifecycle and checkpoint types are internal and not an admitted public API.
+This installs the selected dependencies and development namespace only.
+All existing lifecycle and checkpoint types are marked `@internal`. Do not
+use the branch as a stable application dependency.
 
 ## Usage
+
+### Local development preview (internal value only)
+
+There is no supported public Agent API yet. The following deterministic
+developer preview runs an existing immutable revision value from this
+candidate. It neither performs an invocation nor creates an agent,
+authorization, persisted checkpoint, tool call or external effect.
+
+After the locked Composer install, save this complete example as
+`quickstart.php` in the candidate repository root and run
+`php -d zend.assertions=1 quickstart.php`.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require_once 'vendor/autoload.php';
+
+use KaririCode\AI\Agent\Invocation\InvocationRevision;
+
+$initial = InvocationRevision::initial();
+assert($initial->value === 0);
+
+$next = $initial->next();
+assert($next instanceof InvocationRevision);
+assert($next->value === 1);
+assert($initial->value === 0);
+
+echo $initial->value, ' -> ', $next->value, PHP_EOL;
+```
+
+Expected output: `0 -> 1`. The initial value remains unchanged. This is
+a local preview of an internal type, not a supported integration example
+or a persisted state revision.
+
+### Contract fixtures
 
 Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases and a synthetic cooperative outbox/inbox transaction; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
 
@@ -75,11 +130,19 @@ or production credentials.
 
 ## Limits
 
-A partial internal runtime classifies the next invocation state from established facts, captures a context-bound request and prepares immutable checkpoint changes. It has no effect handler, queue worker, persistent state store, policy verifier, evidence verifier or tool executor. A state query is not an execution permit. Runtime authorization, concurrency and external effects are not proven. This is not a certified implementation.
+- Internal types classify and prepare immutable changes; no integrated model
+  orchestration, agent executor, queue worker, approval service, production
+  effect handler, persistence adapter, verifier or tool executor is released.
+- The A1/A2 database tests are development proofs on disposable data, not a
+  production durable store or a guarantee about an external provider or broker.
+- A state query, revision value, or proposed checkpoint is not execution
+  authority or evidence of a committed effect.
+- Runtime authorization and independent reconciliation admission remain
+  pending. The component has no admitted ARFA or ASVS level.
 
 ## Architecture
 
-Model proposal → trusted authorization and budget reservation → durable invocation → tool execution → terminal state or reconciliation. Depend on approved ports rather than concrete providers.
+Planned runtime boundary: model proposal → trusted authorization and budget reservation → durable invocation → tool execution → terminal state or reconciliation. Depend on approved ports rather than concrete providers.
 
 Existing ecosystem contracts are reused before new abstractions are proposed.
 Expected validation and authorization failures are domain Results; exceptional
@@ -107,30 +170,38 @@ mandatory dependencies on them.
 | Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
 | Runtime quality, security and performance | Development only; full admission NOT_RUN |
 
-See the [admission plan](docs/quality/ADMISSION.md). Documentation and schema
-validation are not runtime certification.
+See the [admission plan](docs/quality/ADMISSION.md). The candidate CI pins
+signed DevKit 1.14.0, which carries Specification 4.10.1; the newer signed
+[Specification 4.10.3](https://github.com/KaririCode-PHP/specification/releases/tag/v4.10.3)
+is available for the forthcoming runtime review. The declared 4.9.0
+verification status has not been promoted. Documentation, schema validation
+and internal fixture proofs are not runtime certification.
 
 ## Compatibility
 
-Draft schemas may change before the first approved release. No public PHP API,
-wire-format compatibility promise or release tag exists. Future compatibility
+Draft schemas and internal PHP types may change before the first approved
+release. No public PHP API, wire-format compatibility promise or release
+tag exists. Future compatibility
 is governed by Semantic Versioning and Specification §32.
 
 ## Development
 
-Use the verified official DevKit and Composer, then run the same draft checks
-locally before pushing:
+Use the signed, admitted [DevKit 1.14.0](https://github.com/KaririCode-PHP/devkit/releases/tag/v1.14.0),
+following its consumer verification procedure and the exact pinned values in
+[CI](.github/workflows/ci.yml). Verify provenance before executing the PHAR,
+then run the applicable draft checks locally:
 
 ```bash
 composer validate --strict
-composer audit --locked --abandoned=fail
-kcode --no-docker docs:lint
-kcode --no-docker secret:scan
+composer install --no-interaction --no-plugins --no-scripts
+kcode --no-docker init
+composer docs-check
 python3 tests/validate_schemas.py
 ```
 
-The [CI workflow](.github/workflows/ci.yml) verifies these draft checks on PHP
-8.4 and 8.5 and executes the internal lifecycle quality checks. Full runtime admission still requires independent evidence and the owner-controlled security policy. See [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md).
+The [CI workflow](.github/workflows/ci.yml) verifies the draft documentation
+and internal development checks on PHP 8.4 and 8.5. Consult its exact
+commit result; these documentation commands are not the full admission suite. Full runtime admission still requires independent evidence and the owner-controlled security policy. See [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md).
 
 ## Documentation
 
