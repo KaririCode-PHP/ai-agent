@@ -46,6 +46,8 @@ jobs:
           composer install --no-interaction --no-plugins --no-scripts
           composer audit --locked --abandoned=fail --no-plugins --no-scripts
       - name: Verify and install the admitted DevKit artifact
+        env:
+          DEVKIT_TAG_TOKEN: ${{ github.token }}
         run: bash tools/ci/install-admitted-devkit.sh
       - name: Execute the official DevKit development gates
         run: |
