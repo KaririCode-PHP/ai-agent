@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Unit;
 
+use DateTime;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
 use KaririCode\AI\Agent\Invocation\CheckpointOutcome;
@@ -200,6 +201,37 @@ final class InvocationCheckpointTest extends TestCase
         self::assertNull($result->replacement);
     }
 
+    #[Test]
+    public function reusedRecheckReadsTheClockAgainBeforeDispatch(): void
+    {
+        $checkpoint = $this->checkpoint();
+        $lifecycle = new InvocationLifecycle();
+        $context = $this->createMock(ContextStorage::class);
+        $context->method('find')->with(Identity::class)->willReturn(new SyntheticIdentity('alice', 'tenant_a'));
+        $clock = new DateTime('@99');
+        $recheck = new InvocationRecheck(
+            context: $context,
+            target: $checkpoint->binding->target,
+            now: static fn(): DateTimeImmutable => DateTimeImmutable::createFromMutable($clock),
+        );
+        $authorized = $checkpoint->prepare(
+            expectedRevision: $checkpoint->revision,
+            observation: InvocationObservation::AuthorizationVerified,
+            lifecycle: $lifecycle,
+            recheck: $recheck,
+        )->replacement;
+        self::assertNotNull($authorized);
+        $clock->setTimestamp(100);
+        $denied = $authorized->prepare(
+            expectedRevision: $authorized->revision,
+            observation: InvocationObservation::DispatchIntentCommitted,
+            lifecycle: $lifecycle,
+            recheck: $recheck,
+        );
+        self::assertSame(CheckpointOutcome::TransitionRefused, $denied->outcome);
+        self::assertNull($denied->replacement);
+    }
+
     private function checkpoint(): InvocationCheckpoint
     {
         $identity = InvocationIdentity::from(
@@ -225,7 +257,7 @@ final class InvocationCheckpointTest extends TestCase
         );
         self::assertNotNull($target);
 
-        return new InvocationRecheck(context: $context, target: $target, at: new DateTimeImmutable('@' . $instant));
+        return new InvocationRecheck(context: $context, target: $target, now: static fn(): DateTimeImmutable => new DateTimeImmutable('@' . $instant));
     }
 
     private function binding(string $actor = 'alice', string $tenant = 'tenant_a', string $digest = ''): AuthorizationBinding

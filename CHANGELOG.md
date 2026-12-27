@@ -5,6 +5,8 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Read the host clock on every authorization and dispatch binding check, including reused rechecks.
+
 - Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.
 
 - Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
