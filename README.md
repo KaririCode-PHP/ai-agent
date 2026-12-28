@@ -54,9 +54,9 @@ types are not a supported application-facing execution API. See
   locked dependencies and documentation checks.
 - [KaririCode Specification 4.10.1](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
 - [KaririCode Contract](https://github.com/KaririCode-PHP/contract) 2.17.2
-  and [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer/releases/tag/v4.0.1)
-  4.0.1 as selected by the current Composer lock. The lock also selects
-  Exception 2.2.2 transitively through Serializer. These are the candidate's
+  and [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer/releases/tag/v5.0.0)
+  5.0.0 as selected by the current Composer lock. The lock also selects
+  Exception 3.0.1 transitively through Serializer. These are the candidate's
   existing dependencies, not evidence of Agent admission.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 

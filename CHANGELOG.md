@@ -4,6 +4,7 @@ All notable changes are recorded here. This project uses Semantic Versioning
 for released APIs and Conventional Commits.
 
 ## [Unreleased]
+- Adopt published Serializer 5.0.0 and its strict Exception 3.0.1 dependency.
 
 - Refresh the development lock to signed Serializer 4.0.1 without changing the internal Agent API or admission status.
 

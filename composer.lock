@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5ddf4c8f58b4080f56ba4c69fab533db",
+    "content-hash": "82c841602b78811c138933ed9f50e9e7",
     "packages": [
         {
             "name": "kariricode/contract",
@@ -76,16 +76,16 @@
         },
         {
             "name": "kariricode/exception",
-            "version": "v2.2.2",
+            "version": "v3.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/KaririCode-PHP/exception.git",
-                "reference": "968966f8e5256bf7da01eb15bcd453126c6d57b2"
+                "reference": "7e1b4b34a13339b3817df732533aea4f04de0b97"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/KaririCode-PHP/exception/zipball/968966f8e5256bf7da01eb15bcd453126c6d57b2",
-                "reference": "968966f8e5256bf7da01eb15bcd453126c6d57b2",
+                "url": "https://api.github.com/repos/KaririCode-PHP/exception/zipball/7e1b4b34a13339b3817df732533aea4f04de0b97",
+                "reference": "7e1b4b34a13339b3817df732533aea4f04de0b97",
                 "shasum": ""
             },
             "require": {
@@ -106,11 +106,11 @@
                         "level": 1,
                         "version": "5.0"
                     },
-                    "spec": "4.8.1",
+                    "spec": "4.11.0",
                     "error-code-range": "EX 1500–1599"
                 },
                 "branch-alias": {
-                    "dev-main": "2.x-dev"
+                    "dev-main": "3.x-dev"
                 }
             },
             "autoload": {
@@ -142,21 +142,21 @@
                 "issues": "https://github.com/KaririCode-PHP/exception/issues",
                 "source": "https://github.com/KaririCode-PHP/exception"
             },
-            "time": "2026-12-18T14:46:26+00:00",
-            "published-time": "2026-12-18T15:07:19+00:00"
+            "time": "2026-12-28T18:31:23+00:00",
+            "published-time": "2026-12-28T18:36:05+00:00"
         },
         {
             "name": "kariricode/serializer",
-            "version": "v4.0.1",
+            "version": "v5.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/KaririCode-PHP/serializer.git",
-                "reference": "ea9933f7cb4df7059df6058733715f198a2798ad"
+                "reference": "9232eaf25c762aab33c3e69607dcf2c0105cb01f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/KaririCode-PHP/serializer/zipball/ea9933f7cb4df7059df6058733715f198a2798ad",
-                "reference": "ea9933f7cb4df7059df6058733715f198a2798ad",
+                "url": "https://api.github.com/repos/KaririCode-PHP/serializer/zipball/9232eaf25c762aab33c3e69607dcf2c0105cb01f",
+                "reference": "9232eaf25c762aab33c3e69607dcf2c0105cb01f",
                 "shasum": ""
             },
             "require": {
@@ -164,7 +164,7 @@
                 "ext-libxml": "*",
                 "ext-mbstring": "*",
                 "kariricode/contract": "^2.16",
-                "kariricode/exception": "^2.1.10",
+                "kariricode/exception": "^3.0.1",
                 "php": "^8.4"
             },
             "suggest": {
@@ -181,14 +181,14 @@
                         "level": 2,
                         "version": "5.0"
                     },
-                    "spec": "4.10.3",
+                    "spec": "4.11.0",
                     "providers": [
                         "KaririCode\\Serializer\\Provider\\SerializerServiceProvider"
                     ],
                     "error-code-range": "SER 3500–3599"
                 },
                 "branch-alias": {
-                    "dev-main": "4.x-dev"
+                    "dev-main": "5.x-dev"
                 }
             },
             "autoload": {
@@ -226,8 +226,8 @@
                 "security": "https://github.com/KaririCode-PHP/serializer/security/policy",
                 "source": "https://github.com/KaririCode-PHP/serializer"
             },
-            "time": "2026-12-28T03:17:44+00:00",
-            "published-time": "2026-12-28T03:20:53+00:00"
+            "time": "2026-12-28T22:22:25+00:00",
+            "published-time": "2026-12-28T22:32:14+00:00"
         }
     ],
     "packages-dev": [
