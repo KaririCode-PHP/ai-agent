@@ -4,13 +4,24 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
+use DateTimeImmutable;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
 use KaririCode\AI\Agent\Integration\Database\DatabaseReceipts;
+use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
+use KaririCode\AI\Agent\Invocation\AuthorizationPolicy;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+use KaririCode\AI\Agent\Invocation\InvocationRecheck;
+use KaririCode\AI\Agent\Invocation\PreDispatchDecision;
+use KaririCode\AI\Agent\Invocation\PreDispatchGate;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
+use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\OutboxRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
+use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
+use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Persistence\VerifiedResolution;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofConnection;
 use KaririCode\Database\Contract\Connection;
@@ -119,5 +130,126 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Saved, $fresh->commitTransition(new CheckpointRecord($unknown, 4), $running->revision));
         $failed = $this->fixture->transition($unknown, InvocationObservation::ReconciledAbsence);
         self::assertSame(PersistenceOutcome::Denied, $fresh->commitTransition(new CheckpointRecord($failed, 4), $unknown->revision));
+    }
+
+    private function running(): CheckpointRecord
+    {
+        $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
+        $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
+        $record = new CheckpointRecord($running, 3);
+        $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
+        self::assertSame(PersistenceOutcome::Inserted, $this->store->register($this->initial, 1));
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, 2), $this->initial->revision));
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(next: $record, expectedRevision: $authorized->revision, outbox: $intent));
+
+        return $record;
+    }
+
+    private function uncertain(CheckpointRecord $running): CheckpointRecord
+    {
+        $unknown = new CheckpointRecord($this->fixture->transition($running->checkpoint, InvocationObservation::OutcomeUncertain), 4);
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition($unknown, $running->checkpoint->revision));
+        self::assertSame(['unknown'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+
+        return $unknown;
+    }
+
+    public function testRecoveryRechecksPolicyAndNeverRepeatsClaim(): void
+    {
+        $running = $this->running();
+        $binding = $running->checkpoint->binding;
+        $policy = new class implements AuthorizationPolicy {
+            public bool $allowed = false;
+
+            #[\Override]
+            public function allows(AuthorizationBinding $binding, DateTimeImmutable $at): bool
+            {
+                return $this->allowed;
+            }
+        };
+        $clock = fn(): DateTimeImmutable => $this->fixture->at;
+        $recheck = new InvocationRecheck(context: $this->fixture->context, target: $binding->target, now: $clock);
+        $claim = new DatabaseOutboxClaim($this->writer, $running);
+        $gate = new PreDispatchGate(policy: $policy, claim: $claim, now: $clock);
+        $attempt = $running->checkpoint->identity->attemptId;
+        self::assertSame(PreDispatchDecision::PolicyDenied, $gate->authorize(binding: $binding, recheck: $recheck, attemptKey: $attempt));
+        self::assertFalse($claim->claim($binding, 'other'));
+        self::assertFalse((new DatabaseOutboxClaim($this->writer, new CheckpointRecord($running->checkpoint, 2)))->claim($binding, $attempt));
+        self::assertSame(['pending'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+        $policy->allowed = true;
+        self::assertSame(PreDispatchDecision::Authorized, $gate->authorize(binding: $binding, recheck: $recheck, attemptKey: $attempt));
+        self::assertFalse($this->writer->isTransactionActive());
+        self::assertSame(['claimed'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+        self::assertFalse((new DatabaseOutboxClaim($this->db->open(), $running))->claim($binding, $attempt));
+        $this->uncertain($running);
+        self::assertFalse($claim->claim($binding, $attempt));
+    }
+
+    public function testClaimAndReceiptRollBackTogether(): void
+    {
+        $running = $this->running();
+        $claim = new DatabaseOutboxClaim($this->writer, $running);
+        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_receipt BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        $this->expectException(QueryException::class);
+        try {
+            $claim->claim($running->checkpoint->binding, $running->checkpoint->identity->attemptId);
+        } finally {
+            self::assertSame(['pending'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+        }
+    }
+
+    public function testResolutionRequiresExactIndependentEvidence(): void
+    {
+        $unknown = $this->uncertain($this->running());
+        $authority = new FixtureResolution();
+        $store = new DatabaseCheckpoints(writer: $this->writer, original: fn(): InvocationCheckpoint => $this->initial, authority: $authority);
+        self::assertSame(PersistenceOutcome::Denied, $this->store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        self::assertSame(PersistenceOutcome::Conflict, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 3));
+        self::assertSame(PersistenceOutcome::Conflict, $store->reconcile(tenantId: 'tenant-b', invocationId: 'inv-1', fence: 5));
+        self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-42');
+        self::assertNotNull($proof);
+        $foreign = $this->fixture->record('inv-2')->restore(InvocationState::Unknown, $unknown->checkpoint->revision);
+        self::assertNotNull($foreign);
+        $authority->answer = new VerifiedResolution(new CheckpointRecord($foreign, 4), $proof);
+        self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        $authority->answer = new VerifiedResolution(new CheckpointRecord($unknown->checkpoint, 3), $proof);
+        self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        $authority->answer = new VerifiedResolution($unknown, $proof);
+        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_resolution BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        self::assertSame(PersistenceOutcome::Unconfirmed, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        self::assertEquals($unknown, $store->load('tenant-a', 'inv-1'));
+        self::assertSame(['unknown'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+        $this->writer->executeStatement('DROP TRIGGER interrupt');
+        self::assertSame(PersistenceOutcome::Saved, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
+        self::assertSame(PersistenceOutcome::Conflict, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 6));
+        self::assertSame(InvocationState::Succeeded, $store->load('tenant-a', 'inv-1')?->checkpoint->state);
+        self::assertSame([['receipt-42', 'succeeded', 4, 5]], $this->writer->executeQuery('SELECT evidence_ref, resolved_phase, revision, fence FROM kc_ai_agent_resolution')->fetchAllNumeric());
+        self::assertSame(['closed'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+    }
+
+    public function testConfirmedAbsenceIsDistinctFromMissingEvidence(): void
+    {
+        $unknown = $this->uncertain($this->running());
+        $authority = new FixtureResolution();
+        $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledAbsence, 'absence-42');
+        self::assertNotNull($proof);
+        $authority->answer = new VerifiedResolution($unknown, $proof);
+        $store = new DatabaseCheckpoints(writer: $this->writer, original: fn(): InvocationCheckpoint => $this->initial, authority: $authority);
+        self::assertSame(PersistenceOutcome::Saved, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 4));
+        self::assertSame(InvocationState::Failed, $store->load('tenant-a', 'inv-1')?->checkpoint->state);
+        self::assertNull(ReconciliationRecord::resolve(InvocationObservation::ReconciledAbsence, str_repeat('a', 256)));
+        self::assertNull(ReconciliationRecord::resolve(InvocationObservation::ReconciledAbsence, "a\0b"));
+    }
+}
+
+final class FixtureResolution implements ReconciliationAuthority
+{
+    public ?VerifiedResolution $answer = null;
+
+    #[\Override]
+    public function lookup(CheckpointRecord $unknown): ?VerifiedResolution
+    {
+        return $this->answer;
     }
 }

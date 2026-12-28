@@ -29,3 +29,18 @@ CREATE TABLE kc_ai_agent_receipt (
     request_hash CHAR(64) NOT NULL,
     PRIMARY KEY (tenant_key, channel, message_key)
 );
+
+CREATE TABLE kc_ai_agent_resolution (
+    tenant_key CHAR(64) NOT NULL,
+    invocation_key CHAR(64) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    attempt_id VARCHAR(128) NOT NULL,
+    evidence_ref VARCHAR(255) NOT NULL,
+    evidence_key CHAR(64) NOT NULL,
+    resolved_phase VARCHAR(24) NOT NULL,
+    revision BIGINT NOT NULL,
+    fence BIGINT NOT NULL,
+    PRIMARY KEY (tenant_key, invocation_key),
+    UNIQUE (tenant_key, evidence_key),
+    FOREIGN KEY (tenant_key, invocation_key) REFERENCES kc_ai_agent_checkpoint (tenant_key, invocation_key)
+);

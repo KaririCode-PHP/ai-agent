@@ -14,6 +14,8 @@ use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\CheckpointStore;
 use KaririCode\AI\Agent\Persistence\OutboxRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
+use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
+use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Enum\ParameterType;
 use KaririCode\Database\Exception\QueryException;
@@ -23,7 +25,7 @@ use KaririCode\Serializer\Core\CanonicalJson;
 final readonly class DatabaseCheckpoints implements CheckpointStore
 {
     /** @param Closure(string, string): ?InvocationCheckpoint $original */
-    public function __construct(private Connection $writer, private Closure $original) {}
+    public function __construct(private Connection $writer, private Closure $original, private ?ReconciliationAuthority $authority = null) {}
 
     #[\Override]
     public function register(InvocationCheckpoint $checkpoint, int $fenceToken): PersistenceOutcome
@@ -76,7 +78,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         ];
     }
 
-    private static function digest(InvocationCheckpoint $checkpoint): string
+    public static function digest(InvocationCheckpoint $checkpoint): string
     {
         return hash('sha256', CanonicalJson::of([
             ...self::keys($checkpoint),
@@ -148,6 +150,84 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         }
     }
 
+    /** Resolve only the durable revision inspected by the independent authority. */
+    public function reconcile(string $tenantId, string $invocationId, int $fence): PersistenceOutcome
+    {
+        try {
+            if ($this->authority === null || $this->writer->isTransactionActive()) {
+                return PersistenceOutcome::Denied;
+            }
+
+            $stored = $this->load($tenantId, $invocationId);
+            if ($stored === null || $stored->checkpoint->state !== InvocationState::Unknown || $fence < $stored->fenceToken) {
+                return PersistenceOutcome::Conflict;
+            }
+
+            $proof = $this->authority->lookup($stored);
+            if ($proof === null || !self::matchesSubject($stored, $proof->subject)) {
+                return PersistenceOutcome::Denied;
+            }
+
+            return $this->resolve(stored: $stored, proof: $proof->record, fence: $fence);
+        } catch (\Throwable) {
+            return PersistenceOutcome::Unconfirmed;
+        }
+    }
+
+    private static function matchesSubject(CheckpointRecord $stored, CheckpointRecord $subject): bool
+    {
+        return $subject->checkpoint->state === InvocationState::Unknown
+            && $subject->fenceToken === $stored->fenceToken
+            && $subject->checkpoint->revision->value === $stored->checkpoint->revision->value
+            && self::digest($subject->checkpoint) === self::digest($stored->checkpoint);
+    }
+
+    private function resolve(CheckpointRecord $stored, ReconciliationRecord $proof, int $fence): PersistenceOutcome
+    {
+        if ($this->writer->isTransactionActive()) {
+            return PersistenceOutcome::Denied;
+        }
+
+        $expected = $stored->checkpoint->revision;
+        $replacement = $stored->checkpoint->prepare(
+            expectedRevision: $expected,
+            observation: $proof->observation,
+            lifecycle: new InvocationLifecycle(),
+        )->replacement;
+        if ($replacement === null) {
+            return PersistenceOutcome::Denied;
+        }
+
+        $next = new CheckpointRecord($replacement, $fence);
+
+        return self::confirmed($this->writer->transactional(
+            static function (Connection $writer) use ($next, $expected, $proof): PersistenceOutcome {
+                if (!self::swap(writer: $writer, next: $next, expected: $expected, phase: InvocationState::Unknown)) {
+                    return PersistenceOutcome::Conflict;
+                }
+
+                self::retire(writer: $writer, next: $next, prior: 'unknown');
+                self::audit(writer: $writer, next: $next, proof: $proof);
+
+                return PersistenceOutcome::Saved;
+            },
+        ));
+    }
+
+    private static function audit(Connection $writer, CheckpointRecord $next, ReconciliationRecord $proof): void
+    {
+        $checkpoint = $next->checkpoint;
+        [$tenant, $invocation] = self::keys($checkpoint);
+        $count = $writer->executeStatement(
+            sql: 'INSERT INTO kc_ai_agent_resolution (tenant_key, invocation_key, request_hash, attempt_id, evidence_ref, evidence_key, resolved_phase, revision, fence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            params: [$tenant, $invocation, $checkpoint->binding->requestHash, $checkpoint->identity->attemptId, $proof->evidence, hash('sha256', $proof->evidence), $checkpoint->state->value, $checkpoint->revision->value, $next->fenceToken],
+            types: [7 => ParameterType::INTEGER->value, 8 => ParameterType::INTEGER->value],
+        );
+        if ($count !== 1) {
+            throw QueryException::executeFailed();
+        }
+    }
+
     private static function confirmed(mixed $result): PersistenceOutcome
     {
         return $result instanceof PersistenceOutcome ? $result : PersistenceOutcome::Unconfirmed;
@@ -196,6 +276,10 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
                     return PersistenceOutcome::Conflict;
                 }
 
+                if ($phase === InvocationState::Running) {
+                    self::retire(writer: $writer, next: $next, prior: 'pending');
+                }
+
                 if ($intent !== null) {
                     self::enqueue(writer: $writer, next: $next, intent: $intent);
                 }
@@ -237,6 +321,21 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             1 => true,
             default => throw QueryException::executeFailed(),
         };
+    }
+
+    private static function retire(Connection $writer, CheckpointRecord $next, string $prior): void
+    {
+        $checkpoint = $next->checkpoint;
+        [$tenant, $invocation] = self::keys($checkpoint);
+        $status = $checkpoint->state === InvocationState::Unknown ? 'unknown' : 'closed';
+        $count = $writer->executeStatement(
+            sql: 'UPDATE kc_ai_agent_outbox SET status = ?, fence = ? WHERE tenant_key = ? AND invocation_key = ? AND attempt_id = ? AND request_hash = ? AND status IN (?, ?) AND fence <= ?',
+            params: [$status, $next->fenceToken, $tenant, $invocation, $checkpoint->identity->attemptId, $checkpoint->binding->requestHash, $prior, $prior === 'pending' ? 'claimed' : $prior, $next->fenceToken],
+            types: [1 => ParameterType::INTEGER->value, 8 => ParameterType::INTEGER->value],
+        );
+        if ($count !== 1) {
+            throw QueryException::executeFailed();
+        }
     }
 
     private static function enqueue(Connection $writer, CheckpointRecord $next, OutboxRecord $intent): void

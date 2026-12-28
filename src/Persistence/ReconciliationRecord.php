@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Persistence;
 
+use KaririCode\AI\Agent\Invocation\InvocationText;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 
 /**
@@ -25,7 +26,7 @@ final readonly class ReconciliationRecord
     {
         $valid = InvocationObservation::ReconciledSuccess === $observation
             || InvocationObservation::ReconciledAbsence === $observation;
-        if (!$valid || '' === trim($evidence)) {
+        if (!$valid || !InvocationText::isBounded($evidence, 255) || trim($evidence) === '' || str_contains($evidence, "\0")) {
             return null;
         }
 
