@@ -5,6 +5,8 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Refresh the development lock to signed Serializer 4.0.1 without changing the internal Agent API or admission status.
+
 - Exercise expiry on initial delivery and replay, reject duplicate effect evidence and document the UTF-8 byte prefilter mutation.
 
 - Read the host clock on every authorization and dispatch binding check, including reused rechecks.
