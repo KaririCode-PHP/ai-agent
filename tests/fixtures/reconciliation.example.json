@@ -4,7 +4,7 @@
   "correlation_id": "corr_synthetic_001",
   "target_type": "tool_call",
   "target_id": "call_synthetic_001",
-  "idempotency_key": "idem_synthetic_001",
+  "idempotency_key": "read-one-invoice-once",
   "attempt_id": "att_synthetic_001",
   "previous_state": "unknown",
   "resolved_state": "confirmed_succeeded",

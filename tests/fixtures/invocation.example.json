@@ -7,7 +7,7 @@
   "arguments_digest": "bb3fabc4c555f0601ec17de4a73f086c92a06e2cd97d6e29a2e4fdfa75cce9b1",
   "invocation_id": "inv_synthetic_001",
   "correlation_id": "corr_synthetic_001",
-  "idempotency_key": "idem_synthetic_001",
+  "idempotency_key": "read-one-invoice-once",
   "request_hash": "59d5b81e5557c4c223a65cd86ea05a5628cf57fb378a48be28965c3505262cfa",
   "attempt_id": "att_synthetic_001",
   "principal_scope": [
