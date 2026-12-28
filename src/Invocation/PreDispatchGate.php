@@ -36,35 +36,28 @@ final readonly class PreDispatchGate
         InvocationRecheck $recheck,
         string $attemptKey,
     ): PreDispatchDecision {
-        if (!$recheck->matches($binding)) {
-            return PreDispatchDecision::BindingMismatch;
-        }
-
-        $policyDecision = $this->evaluatePolicy($binding);
-        if (PreDispatchDecision::Authorized !== $policyDecision) {
-            return $policyDecision;
-        }
-
-        return $this->acquireClaim($binding, $attemptKey);
-    }
-
-    private function evaluatePolicy(AuthorizationBinding $binding): PreDispatchDecision
-    {
         try {
-            return $this->policy->allows($binding, ($this->now)())
-                ? PreDispatchDecision::Authorized
-                : PreDispatchDecision::PolicyDenied;
-        } catch (\Throwable) {
-            return PreDispatchDecision::AuthorityUnavailable;
-        }
-    }
+            if (!$recheck->matches($binding)) {
+                return PreDispatchDecision::BindingMismatch;
+            }
 
-    private function acquireClaim(AuthorizationBinding $binding, string $attemptKey): PreDispatchDecision
-    {
-        try {
-            return $this->claim->claim($binding, $attemptKey)
+            if (!$this->policy->allows($binding, ($this->now)())) {
+                return PreDispatchDecision::PolicyDenied;
+            }
+
+            if (!$recheck->matches($binding)) {
+                return PreDispatchDecision::BindingMismatch;
+            }
+
+            if (!$this->claim->claim($binding, $attemptKey)) {
+                return PreDispatchDecision::AlreadyClaimed;
+            }
+
+            // A slow durable claim can cross expiry. Keep the receipt even
+            // when the final context check refuses the external effect.
+            return $recheck->matches($binding)
                 ? PreDispatchDecision::Authorized
-                : PreDispatchDecision::AlreadyClaimed;
+                : PreDispatchDecision::BindingMismatch;
         } catch (\Throwable) {
             return PreDispatchDecision::AuthorityUnavailable;
         }

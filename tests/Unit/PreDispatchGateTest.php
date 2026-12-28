@@ -161,6 +161,55 @@ final class PreDispatchGateTest extends TestCase
         self::assertSame(PreDispatchDecision::AlreadyClaimed, $gate->authorize($binding, $recheck, 'inv-1:att-1'));
     }
 
+    #[Test]
+    #[Group('fail-closed')]
+    public function expiryDuringPolicyRefusesBeforeClaim(): void
+    {
+        $now = new DateTimeImmutable(self::T0);
+        $clock = static function () use (&$now): DateTimeImmutable {
+            return $now;
+        };
+        $policy = new CallbackPolicy(static function () use (&$now): bool {
+            $now = new DateTimeImmutable(self::EXPIRY);
+
+            return true;
+        });
+        $claim = new InMemoryDispatchClaim();
+        $gate = new PreDispatchGate(policy: $policy, claim: $claim, now: $clock);
+        $binding = $this->binding('tenant_alpha', self::DIGEST);
+        $recheck = new InvocationRecheck(context: $this->context('actor_1', 'tenant_alpha'), target: $this->target(self::DIGEST), now: $clock);
+        self::assertSame(PreDispatchDecision::BindingMismatch, $gate->authorize(binding: $binding, recheck: $recheck, attemptKey: 'att-1'));
+        self::assertSame(0, $claim->attempts);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function expiryDuringClaimPreservesReceiptWithoutExecutionPermit(): void
+    {
+        $claim = new InMemoryDispatchClaim();
+        $clock = static fn(): DateTimeImmutable => new DateTimeImmutable($claim->attempts === 0 ? self::T0 : self::EXPIRY);
+        $policy = new CallbackPolicy(static fn(): bool => true);
+        $gate = new PreDispatchGate(policy: $policy, claim: $claim, now: $clock);
+        $binding = $this->binding('tenant_alpha', self::DIGEST);
+        $recheck = new InvocationRecheck(context: $this->context('actor_1', 'tenant_alpha'), target: $this->target(self::DIGEST), now: $clock);
+        self::assertSame(PreDispatchDecision::BindingMismatch, $gate->authorize(binding: $binding, recheck: $recheck, attemptKey: 'att-1'));
+        self::assertSame(1, $claim->attempts);
+        self::assertFalse($claim->claim($binding, 'att-1'));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function unavailableBindingClockFailsClosed(): void
+    {
+        $clock = static fn(): DateTimeImmutable => throw new \RuntimeException('clock unavailable');
+        $claim = new InMemoryDispatchClaim();
+        $gate = new PreDispatchGate(policy: new CallbackPolicy(static fn(): bool => true), claim: $claim, now: $clock);
+        $binding = $this->binding('tenant_alpha', self::DIGEST);
+        $recheck = new InvocationRecheck(context: $this->context('actor_1', 'tenant_alpha'), target: $this->target(self::DIGEST), now: $clock);
+        self::assertSame(PreDispatchDecision::AuthorityUnavailable, $gate->authorize(binding: $binding, recheck: $recheck, attemptKey: 'att-1'));
+        self::assertSame(0, $claim->attempts);
+    }
+
     private function binding(string $tenant, string $digest): AuthorizationBinding
     {
         $binding = AuthorizationBinding::capture(

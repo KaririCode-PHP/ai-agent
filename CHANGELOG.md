@@ -5,6 +5,8 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Recheck authenticated context and expiry after policy lookup and durable dispatch claim. Preserve a consumed claim on final refusal and fail closed on clock errors.
+
 - Claim pending dispatches through the policy gate and retire outbox intents with their checkpoints. Resolve unknown attempts only with independent evidence and an atomic audit row.
 
 - Add optional database checkpoint, atomic outbox, inbox and single-use dispatch adapters with guarded revisions, worker fencing and a 100-process development race.

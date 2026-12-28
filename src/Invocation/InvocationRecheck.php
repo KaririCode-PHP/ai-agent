@@ -23,6 +23,11 @@ final readonly class InvocationRecheck
         private Closure $now,
     ) {}
 
+    /**
+     * Reads the live context and host clock on every call.
+     *
+     * @phpstan-impure
+     */
     public function matches(AuthorizationBinding $binding): bool
     {
         return $binding->matchesContext(context: $this->context, target: $this->target, at: ($this->now)());
