@@ -45,3 +45,28 @@ For release, record individual check commands, budgets, measured values and
 raw evidence in `docs/quality/QD-V4100-COMPLIANCE.md`, including manual G2/G3
 review. Use official commands discovered from the pinned DevKit, not invented
 aliases. No gate, baseline or threshold may be relaxed to manufacture a pass.
+
+## Serializer 4.0.1 dependency refresh
+
+Composer 2.11.4 resolved and installed signed Serializer v4.0.1 at source
+`ea9933f7cb4df7059df6058733715f198a2798ad`; all other package versions
+remain unchanged. At the PR #7 working tree based on `4bb5975`, PHP 8.4.29
+and admitted DevKit 1.14.2 passed 174 tests / 584 assertions, PHPStan maximum,
+Psalm level 1, style, 35 methods within complexity budgets, performance audit
+(13 files, no findings), documentation (one executable example) and secret
+scan. No runtime or test source changed. This is development evidence, not
+admission; hosted CI and exact-candidate gates remain necessary. Serializer
+still requires Exception 2.x until its own compatibility candidate is admitted.
+
+The AI-004 stack (PR #8, based on `f72706a`) independently passed the
+same dependency refresh: 181 tests / 647 assertions, PHPStan and Psalm,
+style, 41 methods within complexity budgets, 17 files with zero
+performance-audit findings, documentation and secret scan. All runtime and
+test source is unchanged relative to that branch. No admission is claimed.
+
+The AI-005 stack (PR #9, based on `5f362c2`) independently passed the
+same dependency refresh: 194 tests / 789 assertions, PHPStan and Psalm,
+style, 78 methods within complexity budgets, 28 files with zero
+performance-audit findings, documentation and secret scan. The operational
+persistence, recheck and reconciliation code and test source are unchanged.
+No admission is claimed; exact merged-candidate CI is required.

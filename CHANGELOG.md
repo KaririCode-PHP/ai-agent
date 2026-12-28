@@ -11,6 +11,8 @@ for released APIs and Conventional Commits.
 
 - Add optional database checkpoint, atomic outbox, inbox and single-use dispatch adapters with guarded revisions, worker fencing and a 100-process development race.
 
+- Refresh the development lock to signed Serializer 4.0.1 without changing the internal Agent API or admission status.
+
 - Exercise expiry on initial delivery and replay, reject duplicate effect evidence and document the UTF-8 byte prefilter mutation.
 
 - Read the host clock on every authorization and dispatch binding check, including reused rechecks.
@@ -23,6 +25,10 @@ for released APIs and Conventional Commits.
 - Verify the signed DevKit tag and build provenance with a SHA-256-pinned independent CLI before development gates.
 
 ### Added
+
+- Clarify the unreleased internal Agent scope, locked development install
+  and deterministic immutable-value preview in the README. No public runtime
+  capability or admission is claimed.
 
 - Extend the development-only Database proof with atomic dispatch-intent enqueue, a cooperative inbox and local counter, exact replay, unknown-state refusal and process-death boundaries. No production outbox or external dispatch capability is introduced.
 
