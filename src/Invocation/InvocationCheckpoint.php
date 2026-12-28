@@ -35,6 +35,23 @@ final readonly class InvocationCheckpoint
         );
     }
 
+    /** Trusted storage projection only. Never an authorization or dispatch grant. */
+    public function restore(InvocationState $state, InvocationRevision $revision): ?self
+    {
+        $n = $revision->value;
+        $reachable = match ($state) {
+            InvocationState::Proposed => $n === 0,
+            InvocationState::Authorized => $n === 1,
+            InvocationState::Running => $n === 2,
+            InvocationState::Denied => $n === 1 || $n === 2,
+            InvocationState::CancelledLocal => $n >= 1 && $n <= 3,
+            InvocationState::CancelledRemote => $n === 3,
+            InvocationState::Unknown, InvocationState::Succeeded, InvocationState::Failed => $n >= 3,
+        };
+
+        return $reachable ? $this->withTransition($state, $revision) : null;
+    }
+
     public function compareReplay(string $key, AuthorizationBinding $candidate): ReplayDisposition
     {
         if ($this->binding->tenantId !== $candidate->tenantId || $this->identity->idempotencyKey !== $key) {
