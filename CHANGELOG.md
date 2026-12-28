@@ -3,7 +3,7 @@
 All notable changes are recorded here. This project uses Semantic Versioning
 for released APIs and Conventional Commits.
 
-## [Unreleased]
+## [Unreleased]\n\nundefined
 
 - Recheck authenticated context and expiry after policy lookup and durable dispatch claim. Preserve a consumed claim on final refusal and fail closed on clock errors.
 

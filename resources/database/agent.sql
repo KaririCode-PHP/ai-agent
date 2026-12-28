@@ -6,6 +6,9 @@ CREATE TABLE kc_ai_agent_checkpoint (
     phase VARCHAR(24) NOT NULL,
     revision BIGINT NOT NULL CHECK (revision >= 0),
     fence BIGINT NOT NULL CHECK (fence > 0),
+    lease_owner CHAR(64),
+    lease_until BIGINT,
+    CHECK ((lease_owner IS NULL AND lease_until IS NULL) OR (lease_owner IS NOT NULL AND lease_until IS NOT NULL AND lease_until > 0)),
     PRIMARY KEY (tenant_key, invocation_key),
     UNIQUE (tenant_key, replay_key)
 );

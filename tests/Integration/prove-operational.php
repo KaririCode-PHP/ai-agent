@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Integration\Database\DatabaseLease;
 use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
 use KaririCode\AI\Agent\Integration\Database\DatabaseReceipts;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
@@ -23,7 +24,8 @@ require dirname(__DIR__, 2) . '/vendor/autoload.php';
 $db = match ($argv[1] ?? '') {
     'sqlite' => ProofConnection::sqlite(),
     'pgsql' => ProofConnection::postgres(),
-    default => throw new LogicException('Use sqlite or a disposable pgsql instance.'),
+    'mariadb' => ProofConnection::mariaDb(),
+    default => throw new LogicException('Use sqlite or a disposable pgsql or mariadb instance.'),
 };
 
 try {
@@ -55,6 +57,30 @@ try {
     $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $initial->binding->requestHash, dispatchRevision: 2, status: 'pending');
     $unknown = $fixture->transition($running, InvocationObservation::OutcomeUncertain);
     $race = new CheckpointProcessRace();
+    $leased = $fixture->record('lease-1', 'lease-key');
+    $owner = DatabaseLease::forWorker(worker: 'first', seconds: 10, clock: static fn(): int => 100);
+    $managed = new DatabaseCheckpoints(writer: $db->open(), original: static fn(): InvocationCheckpoint => $leased, lease: $owner);
+    if ($owner === null || $managed->register($leased, 1) !== PersistenceOutcome::Inserted) {
+        throw new LogicException('Lease setup failed.');
+    }
+    unset($managed);
+    $results = $race->run(100, static function (int $index) use ($db, $leased): ProofOutcome {
+        $worker = DatabaseLease::forWorker(worker: 'worker-' . $index, seconds: 10, clock: static fn(): int => 110);
+
+        return match ($worker?->takeOver($db->open(), new CheckpointRecord($leased, 1))) {
+            PersistenceOutcome::Saved => ProofOutcome::Saved,
+            PersistenceOutcome::Conflict => ProofOutcome::Conflict,
+            default => ProofOutcome::Unconfirmed,
+        };
+    });
+    $counts = array_count_values($results);
+    $managed = new DatabaseCheckpoints(writer: $db->open(), original: static fn(): InvocationCheckpoint => $leased, lease: $owner);
+    if (($counts['Saved'] ?? 0) !== 1 || ($counts['Conflict'] ?? 0) !== 99
+        || $managed->load('tenant-a', 'lease-1')?->fenceToken !== 2) {
+        throw new LogicException('Unexpected lease takeover outcome.');
+    }
+    unset($managed);
+    echo "PASS lease takeover 1 winner, 99 Conflict\n";
     $operations = [
         'register' => static fn(): PersistenceOutcome => $store()->register($initial, 1),
         'authorize' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($authorized, 2), $initial->revision),

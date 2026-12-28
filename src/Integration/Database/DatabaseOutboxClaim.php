@@ -15,7 +15,7 @@ use KaririCode\Database\Exception\QueryException;
 /** Single-use claim for PreDispatchGate. A committed claim is never requeued on timeout. @internal */
 final readonly class DatabaseOutboxClaim implements DispatchClaim
 {
-    public function __construct(private Connection $writer, private CheckpointRecord $running) {}
+    public function __construct(private Connection $writer, private CheckpointRecord $running, private ?DatabaseLease $lease = null) {}
 
     #[\Override]
     public function claim(AuthorizationBinding $binding, string $attemptKey): bool
@@ -26,8 +26,8 @@ final readonly class DatabaseOutboxClaim implements DispatchClaim
             return false;
         }
 
-        return true === $this->writer->transactional(function (Connection $writer) use ($binding, $attemptKey): bool {
-            if (!$this->acquire($writer)) {
+        $claimed = true === $this->writer->transactional(function (Connection $writer) use ($binding, $attemptKey): bool {
+            if (!DatabaseLease::permits(writer: $writer, record: $this->running, lease: $this->lease) || !$this->acquire($writer)) {
                 return false;
             }
 
@@ -41,6 +41,8 @@ final readonly class DatabaseOutboxClaim implements DispatchClaim
 
             return true;
         });
+
+        return $claimed && ($this->lease === null || $this->lease->active($this->writer, $this->running));
     }
 
     private function acquire(Connection $writer): bool

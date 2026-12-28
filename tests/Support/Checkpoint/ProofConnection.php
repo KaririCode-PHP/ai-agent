@@ -44,10 +44,27 @@ final readonly class ProofConnection
         );
     }
 
+    public static function mariaDb(): self
+    {
+        $password = getenv('MARIADB_PASSWORD');
+        if (getenv('KC_AGENT_PROOF_MARIA') !== '1' || $password === false || $password === '') {
+            throw new \RuntimeException('An isolated MariaDB proof server is required.');
+        }
+
+        return new self(
+            params: new ConnectionParams(driver: 'pdo_mysql', host: '127.0.0.1', port: 13306, database: 'agent_checkpoint_proof', username: 'agent', password: $password),
+            file: null,
+        );
+    }
+
     public function open(): Connection
     {
         $connection = (new ConnectionFactory())->createConnection($this->params);
-        $connection->executeStatement($this->file === null ? "SET lock_timeout = '15s'" : 'PRAGMA busy_timeout = 15000');
+        $connection->executeStatement(match ($this->params->driver) {
+            'pdo_mysql' => 'SET SESSION innodb_lock_wait_timeout = 15',
+            'pdo_pgsql' => "SET lock_timeout = '15s'",
+            default => 'PRAGMA busy_timeout = 15000',
+        });
         if ($this->file !== null) {
             $connection->executeStatement('PRAGMA foreign_keys = ON');
         }

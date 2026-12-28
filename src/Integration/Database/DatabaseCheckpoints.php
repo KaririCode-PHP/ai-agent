@@ -25,7 +25,7 @@ use KaririCode\Serializer\Core\CanonicalJson;
 final readonly class DatabaseCheckpoints implements CheckpointStore
 {
     /** @param Closure(string, string): ?InvocationCheckpoint $original */
-    public function __construct(private Connection $writer, private Closure $original, private ?ReconciliationAuthority $authority = null) {}
+    public function __construct(private Connection $writer, private Closure $original, private ?ReconciliationAuthority $authority = null, private ?DatabaseLease $lease = null) {}
 
     #[\Override]
     public function register(InvocationCheckpoint $checkpoint, int $fenceToken): PersistenceOutcome
@@ -38,8 +38,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         $digest = self::digest($checkpoint);
         try {
             $count = $this->writer->executeStatement(
-                sql: 'INSERT INTO kc_ai_agent_checkpoint (tenant_key, invocation_key, replay_key, binding_hash, phase, revision, fence) VALUES (?, ?, ?, ?, ?, 0, ?)',
-                params: [...$keys, $digest, $checkpoint->state->value, $fenceToken],
+                sql: 'INSERT INTO kc_ai_agent_checkpoint (tenant_key, invocation_key, replay_key, binding_hash, phase, revision, fence, lease_owner, lease_until) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)',
+                params: [...$keys, $digest, $checkpoint->state->value, $fenceToken, $this->lease?->owner, $this->lease?->deadline()],
                 types: [5 => ParameterType::INTEGER->value],
             );
 
@@ -201,8 +201,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         $next = new CheckpointRecord($replacement, $fence);
 
         return self::confirmed($this->writer->transactional(
-            static function (Connection $writer) use ($next, $expected, $proof): PersistenceOutcome {
-                if (!self::swap(writer: $writer, next: $next, expected: $expected, phase: InvocationState::Unknown)) {
+            function (Connection $writer) use ($next, $expected, $proof): PersistenceOutcome {
+                if (!$this->swap(writer: $writer, next: $next, expected: $expected, phase: InvocationState::Unknown)) {
                     return PersistenceOutcome::Conflict;
                 }
 
@@ -271,8 +271,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         // Begin with the guarded write. Reading in a deferred SQLite transaction
         // can make concurrent readers fail on lock upgrade instead of losing CAS.
         return self::confirmed($this->writer->transactional(
-            static function (Connection $writer) use ($next, $expected, $phase, $intent): PersistenceOutcome {
-                if (!self::swap(writer: $writer, next: $next, expected: $expected, phase: $phase)) {
+            function (Connection $writer) use ($next, $expected, $phase, $intent): PersistenceOutcome {
+                if (!$this->swap(writer: $writer, next: $next, expected: $expected, phase: $phase)) {
                     return PersistenceOutcome::Conflict;
                 }
 
@@ -305,10 +305,14 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         return false;
     }
 
-    private static function swap(Connection $writer, CheckpointRecord $next, InvocationRevision $expected, InvocationState $phase): bool
+    private function swap(Connection $writer, CheckpointRecord $next, InvocationRevision $expected, InvocationState $phase): bool
     {
         $checkpoint = $next->checkpoint;
         [$tenant, $invocation] = self::keys($checkpoint);
+        if (!DatabaseLease::permits(writer: $writer, record: $next, lease: $this->lease)) {
+            return false;
+        }
+
         $int = ParameterType::INTEGER->value;
         $count = $writer->executeStatement(
             sql: 'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, fence = ? WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ? AND fence <= ?',

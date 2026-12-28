@@ -6,6 +6,7 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Integration\Database\DatabaseLease;
 use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
 use KaririCode\AI\Agent\Integration\Database\DatabaseReceipts;
 use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
@@ -30,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 
 final class OperationalStoreTest extends TestCase
 {
+    private int $tick = 100;
     private ProofConnection $db;
     private Connection $writer;
     private CheckpointFixture $fixture;
@@ -132,14 +134,115 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Denied, $fresh->commitTransition(new CheckpointRecord($failed, 4), $unknown->revision));
     }
 
-    private function running(): CheckpointRecord
+    private function worker(string $id): DatabaseLease
+    {
+        $lease = DatabaseLease::forWorker(worker: $id, seconds: 10, clock: fn(): int => $this->tick);
+        self::assertNotNull($lease);
+
+        return $lease;
+    }
+
+    private function managed(DatabaseLease $lease): DatabaseCheckpoints
+    {
+        return new DatabaseCheckpoints(writer: $this->writer, original: fn(): InvocationCheckpoint => $this->initial, lease: $lease);
+    }
+
+    public function testLeaseBoundariesAndMonotonicTakeover(): void
+    {
+        $a = $this->worker('a');
+        $b = $this->worker('b');
+        $first = $this->managed($a);
+        $second = $this->managed($b);
+        $current = new CheckpointRecord($this->initial, 1);
+        $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
+        $next = new CheckpointRecord($authorized, 1);
+        $revision = $this->initial->revision;
+        self::assertSame(PersistenceOutcome::Inserted, $first->register($this->initial, 1));
+        self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition($next, $revision));
+        self::assertSame(PersistenceOutcome::Conflict, $second->commitTransition($next, $revision));
+        self::assertSame(PersistenceOutcome::Conflict, $first->commitTransition(new CheckpointRecord($authorized, 2), $revision));
+        $this->tick = 109;
+        self::assertSame(PersistenceOutcome::Conflict, $b->renew($this->writer, $current));
+        self::assertSame(PersistenceOutcome::Saved, $a->renew($this->writer, $current));
+        $this->tick = 110;
+        self::assertSame(PersistenceOutcome::Conflict, $b->takeOver($this->writer, $current));
+        $this->tick = 119;
+        self::assertSame(PersistenceOutcome::Conflict, $a->renew($this->writer, $current));
+        self::assertSame(PersistenceOutcome::Conflict, $first->commitTransition($next, $revision));
+        self::assertSame(PersistenceOutcome::Saved, $b->takeOver($this->writer, $current));
+        self::assertSame(PersistenceOutcome::Conflict, $a->takeOver($this->writer, $current));
+        self::assertSame(PersistenceOutcome::Conflict, $first->commitTransition(new CheckpointRecord($authorized, 2), $revision));
+        self::assertSame(PersistenceOutcome::Saved, $second->commitTransition(new CheckpointRecord($authorized, 2), $revision));
+        self::assertEquals(new CheckpointRecord($authorized, 2), $second->load('tenant-a', 'inv-1'));
+    }
+
+    public function testRunningLeaseTransferIsAtomicAndDoesNotReopenClaims(): void
+    {
+        $a = $this->worker('a');
+        $b = $this->worker('b');
+        $this->store = $this->managed($a);
+        $record = $this->running(1);
+        $binding = $record->checkpoint->binding;
+        $key = $record->checkpoint->identity->attemptId;
+        $claim = new DatabaseOutboxClaim(writer: $this->writer, running: $record, lease: $a);
+        self::assertFalse((new DatabaseOutboxClaim($this->writer, $record))->claim($binding, $key));
+        $this->tick = 110;
+        self::assertFalse($claim->claim($binding, $key));
+        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE UPDATE ON kc_ai_agent_outbox BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        self::assertSame(PersistenceOutcome::Unconfirmed, $b->takeOver($this->writer, $record));
+        self::assertEquals($record, $this->store->load('tenant-a', 'inv-1'));
+        $this->writer->executeStatement('DROP TRIGGER interrupt');
+        self::assertSame(PersistenceOutcome::Saved, $b->takeOver($this->writer, $record));
+        self::assertFalse($claim->claim($binding, $key));
+        $second = new CheckpointRecord($record->checkpoint, 2);
+        self::assertTrue((new DatabaseOutboxClaim(writer: $this->writer, running: $second, lease: $b))->claim($binding, $key));
+        $this->tick = 120;
+        self::assertSame(PersistenceOutcome::Saved, $a->takeOver($this->writer, $second));
+        $third = new CheckpointRecord($record->checkpoint, 3);
+        self::assertFalse((new DatabaseOutboxClaim(writer: $this->writer, running: $third, lease: $a))->claim($binding, $key));
+        self::assertSame([['claimed', 3]], $this->writer->executeQuery('SELECT status, fence FROM kc_ai_agent_outbox')->fetchAllNumeric());
+    }
+
+    public function testLeaseExpiringDuringClaimNeverGrantsDispatch(): void
+    {
+        $this->store = $this->managed($this->worker('a'));
+        $running = $this->running(1);
+        $clock = function (): int {
+            $now = $this->tick;
+            $this->tick = 110;
+
+            return $now;
+        };
+        $lease = DatabaseLease::forWorker(worker: 'a', seconds: 10, clock: $clock);
+        self::assertNotNull($lease);
+        $claim = new DatabaseOutboxClaim(writer: $this->writer, running: $running, lease: $lease);
+        self::assertFalse($claim->claim($running->checkpoint->binding, $running->checkpoint->identity->attemptId));
+        self::assertSame(['claimed'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
+    }
+
+    public function testInvalidLeaseAndExhaustionCannotGrantOwnership(): void
+    {
+        self::assertNull(DatabaseLease::forWorker(worker: '', seconds: 10, clock: fn(): int => $this->tick));
+        self::assertNull(DatabaseLease::forWorker(worker: 'a', seconds: 0, clock: fn(): int => $this->tick));
+        $a = $this->worker('a');
+        $store = $this->managed($a);
+        $this->tick = PHP_INT_MAX;
+        self::assertSame(PersistenceOutcome::Unconfirmed, $store->register($this->initial, 1));
+        self::assertNull($store->load('tenant-a', 'inv-1'));
+        $this->tick = 100;
+        self::assertSame(PersistenceOutcome::Inserted, $store->register($this->initial, PHP_INT_MAX));
+        $this->tick = 110;
+        self::assertSame(PersistenceOutcome::Denied, $a->takeOver($this->writer, new CheckpointRecord($this->initial, PHP_INT_MAX)));
+    }
+
+    private function running(?int $token = null): CheckpointRecord
     {
         $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
         $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
-        $record = new CheckpointRecord($running, 3);
+        $record = new CheckpointRecord($running, $token ?? 3);
         $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
         self::assertSame(PersistenceOutcome::Inserted, $this->store->register($this->initial, 1));
-        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, 2), $this->initial->revision));
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, $token ?? 2), $this->initial->revision));
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(next: $record, expectedRevision: $authorized->revision, outbox: $intent));
 
         return $record;

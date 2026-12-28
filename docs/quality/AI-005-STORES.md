@@ -14,9 +14,28 @@ A mismatched or missing original fails recovery. A restored state is never
 permission to dispatch. The host must verify observations, reevaluate policy
 and use PreDispatchGate before the effect.
 
-A trusted lease authority supplies positive fence tokens. The same holder may
-advance more than once. An accepted higher token fences older writes. This
-store does not issue leases or detect expiration before takeover. A Running
+The host selects a lease mode when registering each invocation. For externally
+managed rows the trusted host supplies increasing positive fences. For database
+leases inject DatabaseLease into both DatabaseCheckpoints and DatabaseOutboxClaim.
+The worker identity must be unique per process incarnation and authenticated by
+the host. Use the same trusted, synchronized, nondecreasing clock in integer
+seconds on every worker. Never derive identity, clock or duration from a request.
+Use a local clock read only, since it runs under the checkpoint row lock.
+
+A managed row requires the exact worker and fence, including reconciliation.
+Renew before expiration using the current record. A renewal must extend the
+deadline. At or after expiration call takeOver with the last observed record.
+Only Saved confirms acquisition. Reload the new fence before proceeding.
+Transfer leaves the revision unchanged and preserves claimed intents. A late
+claim keeps its receipt and refuses permission. Recover through reconciliation.
+No lease can cancel an already running external effect. Downstream services
+still need cooperative fencing. Keep the worker clock healthy and fail closed
+on clock faults.
+
+Existing candidate tables need nullable lease_owner CHAR(64) and lease_until
+BIGINT columns before deployment. Existing rows with both values NULL retain
+external fencing. Use the schema check from agent.sql for fresh deployments.
+A Running
 transition requires a matching pending intent. The guarded update and intent
 insert share one transaction. Unknown cannot be closed by this generic port.
 Use DatabaseOutboxClaim with PreDispatchGate and the exact loaded Running
@@ -54,9 +73,13 @@ environment as tests/Integration/prove-checkpoint.php with at least 110
 available database sessions. Each race starts 100 processes. Use a fresh
 database for every run. The dedicated test creates its own tables.
 
+The CI workflow runs the same proof on a disposable MariaDB 10.11 container
+on loopback using the image digest pinned by kariricode/database. The test
+requires the explicit KC_AGENT_PROOF_MARIA opt-in and an ephemeral password.
+
 Local candidate evidence on PHP 8.4.27 with DevKit 1.14.0 includes SQLite
 and PostgreSQL 17.12. The isolated PostgreSQL run used authenticated loopback
-instead of the fixture socket. Registration, authorization, outbox, inbox, claim, uncertainty and
+instead of the fixture socket. Lease takeover, registration, authorization, outbox, inbox, claim, uncertainty and
 resolution each produced one winner and 99 expected losing outcomes. The rollback
-tests inject failed outbox, receipt and resolution inserts on SQLite. MariaDB, lease expiry, external
+tests inject failed outbox, receipt and resolution inserts on SQLite. Local MariaDB, distributed clock skew, external
 effects, production recovery and admission remain unverified.
