@@ -3,7 +3,9 @@
 All notable changes are recorded here. This project uses Semantic Versioning
 for released APIs and Conventional Commits.
 
-## [Unreleased]\n\nundefined
+## [Unreleased]
+
+- Add optional database worker leases with bounded renewal, fenced takeover, atomic outbox ownership transfer and an expiry check after dispatch receipt commit.
 
 - Recheck authenticated context and expiry after policy lookup and durable dispatch claim. Preserve a consumed claim on final refusal and fail closed on clock errors.
 
