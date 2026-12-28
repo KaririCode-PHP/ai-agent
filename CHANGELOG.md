@@ -5,6 +5,9 @@ for released APIs and Conventional Commits.
 
 ## [Unreleased]
 
+- Document the optional Database dependency for operational adapters in
+  Composer suggestions and the installation requirements.
+
 - Add optional database worker leases with bounded renewal, fenced takeover, atomic outbox ownership transfer and an expiry check after dispatch receipt commit.
 
 - Recheck authenticated context and expiry after policy lookup and durable dispatch claim. Preserve a consumed claim on final refusal and fail closed on clock errors.

@@ -59,6 +59,10 @@ types are not a supported application-facing execution API. See
   4.0.1 as selected by the current Composer lock. The lock also selects
   Exception 2.2.2 transitively through Serializer. These are the candidate's
   existing dependencies, not evidence of Agent admission.
+- The optional [operational stores](docs/quality/AI-005-STORES.md) use
+  `kariricode/database` ^5.1.1. The development checkout installs it through
+  `require-dev`. A consumer selecting these adapters must install it directly.
+  The lifecycle types do not require a database.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation

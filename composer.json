@@ -75,6 +75,9 @@
             "spec": "4.9.0"
         }
     },
+    "suggest": {
+        "kariricode/database": "Optional checkpoint, inbox and dispatch adapters (^5.1.1)"
+    },
     "require-dev": {
         "kariricode/database": "^5.1.1"
     }
