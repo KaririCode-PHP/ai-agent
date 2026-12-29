@@ -54,6 +54,7 @@ final class ReplayTest extends StoreTestCase
         $held = $this->bring($this->worker(), InvocationState::Proposed);
 
         self::assertSame(PersistenceOutcome::Conflict, $this->worker()->register($other->checkpoint()));
+        self::assertNull($this->worker()->holder($other->checkpoint()));
         self::assertEquals($held, $this->worker()->load('acme', 'inv-1'));
         self::assertEquals(1, $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_checkpoint')->fetchOne());
     }

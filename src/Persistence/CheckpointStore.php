@@ -28,17 +28,22 @@ interface CheckpointStore
 {
     /**
      * Stores a new invocation under its idempotency key, and this worker holds
-     * it. Replayed means that the same request holds the key already. Conflict
-     * means that another request holds it, or that the invocation id or the
-     * attempt id is used.
+     * it. Replayed means that the same request holds the key already: see
+     * holder(). Conflict means that another request holds it, or that the
+     * invocation id or the attempt id is used.
      *
      * @phpstan-impure
      */
     public function register(InvocationCheckpoint $proposed): PersistenceOutcome;
 
-    /** The invocation that holds the idempotency key of a proposal in its tenant, whatever it asks for. */
+    /**
+     * The invocation that holds the key of a proposal for the same request.
+     * When another request holds the key the answer is null, because it can
+     * belong to another person.
+     */
     public function holder(InvocationCheckpoint $proposed): ?InvocationCheckpoint;
 
+    /** The stored invocation, also after its authorization expired. */
     public function load(string $tenantId, string $invocationId): ?InvocationCheckpoint;
 
     /**

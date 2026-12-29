@@ -73,23 +73,28 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         }
     }
 
-    /** Who made the database refuse a new row, whose keys are unique in the tenant; null when it was something else. */
+    /** Why the database refused a new row, whose keys are unique in the tenant; null when it was something else. */
     private function taken(InvocationCheckpoint $proposed): ?PersistenceOutcome
     {
-        $holder = $this->holder($proposed);
-        if ($holder !== null && $holder->binding->sameRequest($proposed->binding)) {
+        if ($this->holder($proposed) !== null) {
             return PersistenceOutcome::Replayed;
         }
 
-        $other = $holder ?? $this->find($proposed, 'invocation_key') ?? $this->find($proposed, 'attempt_key');
+        foreach (['replay_key', 'invocation_key', 'attempt_key'] as $column) {
+            if ($this->find($proposed, $column) !== null) {
+                return PersistenceOutcome::Conflict;
+            }
+        }
 
-        return $other === null ? null : PersistenceOutcome::Conflict;
+        return null;
     }
 
     #[\Override]
     public function holder(InvocationCheckpoint $proposed): ?InvocationCheckpoint
     {
-        return $this->find($proposed, 'replay_key');
+        $holder = $this->find($proposed, 'replay_key');
+
+        return $holder !== null && $holder->binding->sameRequest($proposed->binding) ? $holder : null;
     }
 
     #[\Override]
