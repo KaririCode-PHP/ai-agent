@@ -30,6 +30,31 @@ jobs:
       fail-fast: false
       matrix:
         php: ['8.4', '8.5']
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 # 17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: agent
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+      mysql:
+        image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac # 8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: agent
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 3s --health-retries 20
+      mariadb:
+        image: mariadb:10.11@sha256:e5fe75b2b9de0eb9f6f9a4d9c97272fb3a7480e389ccd487a786bab2a12cc0d7 # 10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+          MARIADB_DATABASE: agent
+        ports: ['3307:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,35 +118,10 @@ jobs:
           python tests/validate_schemas.py
           python tests/check_reconciliation.py
           python -O tests/check_reconciliation.py
-      - name: Prove durable checkpoint and cooperative outbox on real isolated databases
+      - name: The integration tests on PostgreSQL 17, MySQL 8.4 and MariaDB 10.11
         run: |
-          set -euo pipefail
-          php tests/Integration/prove-checkpoint.php sqlite
-          php tests/Integration/prove-operational.php sqlite
-          export PATH="$(pg_config --bindir):$PATH"
-          export PGHOST="$(mktemp -d)"
-          export PGDATA="$RUNNER_TEMP/agent-checkpoint-postgres"
-          initdb --no-locale --encoding=UTF8 --auth-local=trust --auth-host=reject
-          pg_ctl -o "-k $PGHOST -c listen_addresses='' -N 150" -l "$RUNNER_TEMP/agent-checkpoint-postgres.log" -w start
-          trap 'pg_ctl -m fast -w stop' EXIT
-          createdb agent_checkpoint_proof
-          KC_AGENT_PROOF_PG=1 php tests/Integration/prove-checkpoint.php pgsql
-          KC_AGENT_PROOF_PG=1 php tests/Integration/prove-operational.php pgsql
-      - name: Exercise operational leases on isolated MariaDB
-        run: |
-          set -euo pipefail
-          MARIADB_PASSWORD="$(openssl rand -hex 24)"
-          export MARIADB_PASSWORD
-          echo "::add-mask::$MARIADB_PASSWORD"
-          container="$(docker run -d --rm -p 127.0.0.1:13306:3306 \
-            -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_DATABASE=agent_checkpoint_proof \
-            -e MARIADB_USER=agent -e MARIADB_PASSWORD \
-            mariadb:10.11@sha256:e5fe75b2b9de0eb9f6f9a4d9c97272fb3a7480e389ccd487a786bab2a12cc0d7 \
-            --max-connections=150)"
-          trap 'docker rm -f "$container" >/dev/null' EXIT
-          for attempt in {1..60}; do
-            if docker exec "$container" healthcheck.sh --connect --innodb_initialized; then break; fi
-            sleep 1
+          for server in postgresql://postgres@127.0.0.1:5432 mysql://root@127.0.0.1:3306 mariadb://root@127.0.0.1:3307; do
+            echo "::group::$server"
+            AGENT_DATABASE="$server/agent" kcode --no-docker test --testsuite=integration
+            echo "::endgroup::"
           done
-          docker exec "$container" healthcheck.sh --connect --innodb_initialized
-          KC_AGENT_PROOF_MARIA=1 php tests/Integration/prove-operational.php mariadb
