@@ -52,17 +52,6 @@ final readonly class InvocationCheckpoint
         return $reachable ? $this->withTransition($state, $revision) : null;
     }
 
-    public function compareReplay(string $key, AuthorizationBinding $candidate): ReplayDisposition
-    {
-        if ($this->binding->tenantId !== $candidate->tenantId || $this->identity->idempotencyKey !== $key) {
-            return ReplayDisposition::DifferentKey;
-        }
-
-        return $this->binding->sameRequest($candidate)
-            ? ReplayDisposition::IdenticalRequest
-            : ReplayDisposition::ConflictingRequest;
-    }
-
     /**
      * Classify a trusted observation and prepare a new record. This is only a
      * local revision check; a second process may observe the same revision.

@@ -14,7 +14,6 @@ use KaririCode\AI\Agent\Invocation\InvocationIdentity;
 use KaririCode\AI\Agent\Invocation\InvocationRecheck;
 use KaririCode\AI\Agent\Invocation\InvocationRevision;
 use KaririCode\AI\Agent\Invocation\InvocationTarget;
-use KaririCode\AI\Agent\Invocation\ReplayDisposition;
 use KaririCode\AI\Agent\Lifecycle\InvocationLifecycle;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
@@ -126,18 +125,6 @@ final class InvocationCheckpointTest extends TestCase
         self::assertSame(InvocationState::Authorized, $a->replacement?->state);
         self::assertSame(InvocationState::Denied, $b->replacement?->state);
         self::assertSame(InvocationState::Proposed, $checkpoint->state);
-    }
-
-    #[Test]
-    #[Group('fail-closed')]
-    public function replayComparisonDistinguishesTenantAndSemanticConflict(): void
-    {
-        $checkpoint = $this->checkpoint();
-        self::assertSame(ReplayDisposition::IdenticalRequest, $checkpoint->compareReplay('key_1', $this->binding()));
-        self::assertSame(ReplayDisposition::DifferentKey, $checkpoint->compareReplay('key_2', $this->binding()));
-        self::assertSame(ReplayDisposition::DifferentKey, $checkpoint->compareReplay('key_1', $this->binding(tenant: 'other')));
-        self::assertSame(ReplayDisposition::ConflictingRequest, $checkpoint->compareReplay('key_1', $this->binding(actor: 'other')));
-        self::assertSame(ReplayDisposition::ConflictingRequest, $checkpoint->compareReplay('key_1', $this->binding(digest: str_repeat('b', 64))));
     }
 
     #[Test]
