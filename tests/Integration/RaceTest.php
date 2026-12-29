@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
-use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\Process\Race;
@@ -46,18 +45,40 @@ final class RaceTest extends StoreTestCase
     }
 
     #[Test]
-    public function oneWorkerEndsItWithEvidence(): void
+    public function onePieceOfEvidenceEndsItAndTheOthersAreKept(): void
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
-        $evidence = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-981');
-        self::assertNotNull($evidence);
-
-        self::assertOneOf('Saved', 'Conflict', Race::run(self::WORKERS, function () use ($unknown, $evidence): Closure {
+        $results = Race::run(self::WORKERS, function (int $index) use ($unknown): Closure {
             $worker = $this->worker();
+            $evidence = $index % 2 === 0 ? ReconciliationRecord::happened("receipt-{$index}") : ReconciliationRecord::didNotHappen("receipt-{$index}");
+            self::assertNotNull($evidence);
 
             return static fn(): string => $worker->reconcile($unknown, $evidence)->name;
+        });
+        sort($results);
+
+        // Half of them say the same as the first one, and half of them the opposite.
+        $half = intdiv(self::WORKERS, 2);
+        self::assertSame([...array_fill(0, $half, 'Conflict'), ...array_fill(0, $half - 1, 'Replayed'), 'Saved'], $results);
+        self::assertSame($unknown->revision + 1, $this->worker()->load('acme', 'inv-1')?->revision);
+        self::assertEquals(self::WORKERS, $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_evidence')->fetchOne());
+    }
+
+    #[Test]
+    public function oneReferenceProvesOneInvocation(): void
+    {
+        $unknown = [];
+        for ($index = 0; $index < self::WORKERS; ++$index) {
+            $unknown[] = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: "inv-{$index}", key: "pay-invoice-42-0{$index}000", attempt: "attempt-{$index}"));
+        }
+
+        self::assertOneOf('Saved', 'Denied', Race::run(self::WORKERS, function (int $index) use ($unknown): Closure {
+            $worker = $this->worker();
+            $evidence = ReconciliationRecord::happened('receipt-981');
+            self::assertNotNull($evidence);
+
+            return static fn(): string => $worker->reconcile($unknown[$index], $evidence)->name;
         }));
-        self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-1')?->state);
     }
 
     /** @param list<string> $results */

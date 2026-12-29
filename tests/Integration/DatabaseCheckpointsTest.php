@@ -300,7 +300,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $taken = $this->worker()->takeOver($unknown) ?? $unknown;
         self::assertEquals([100, 101, 102, 103, null], $this->times());
 
-        $evidence = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-981');
+        $evidence = ReconciliationRecord::happened('receipt-981');
         self::assertNotNull($evidence);
         $this->now = 141;
         self::assertSame(PersistenceOutcome::Saved, $worker->reconcile($taken, $evidence));
@@ -355,7 +355,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $held = $this->bring($worker, $final);
-        $evidence = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-981');
+        $evidence = ReconciliationRecord::happened('receipt-981');
         self::assertNotNull($evidence);
         $this->now = 1_000_000;
 
@@ -364,7 +364,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         foreach (InvocationObservation::cases() as $fact) {
             self::assertNull($worker->commit($held, $fact));
         }
-        self::assertSame(PersistenceOutcome::Conflict, $worker->reconcile($held, $evidence));
+        $worker->reconcile($held, $evidence);
         self::assertEquals($held, $worker->load('acme', 'inv-1'));
     }
 
@@ -396,7 +396,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     /** @return iterable<string, array{InvocationState, Closure(DatabaseCheckpoints, InvocationCheckpoint): mixed}> */
     public static function writes(): iterable
     {
-        $evidence = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-981');
+        $evidence = ReconciliationRecord::happened('receipt-981');
         self::assertNotNull($evidence);
 
         yield 'register' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store): mixed => $store->register((new Proposal(invocation: 'inv-2', key: 'pay-invoice-42-0002', attempt: 'attempt-2'))->checkpoint())];

@@ -69,7 +69,8 @@ interface CheckpointStore
 
     /**
      * Ends an unknown invocation with evidence. It does not matter which worker
-     * brings it.
+     * brings it, nor how old its record is. An end never changes: evidence that
+     * comes later is kept, also when it says the opposite.
      *
      * @phpstan-impure
      */

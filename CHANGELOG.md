@@ -18,4 +18,5 @@ The first release.
   is a conflict, and so is an invocation id or an attempt id that is used.
 - A row holds what another process needs to go on after a crash, the time of each state, and a reference to what proves
   the end. It never holds the arguments, the result of the effect or the text of a failure.
-- An outcome that nobody knows stays `unknown` until evidence ends it.
+- An outcome that nobody knows stays `unknown` until evidence ends it. Evidence that comes later is kept and changes no
+  end, also when it says the opposite. A reference proves one invocation of a tenant and no other.

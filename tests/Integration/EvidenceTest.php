@@ -4,46 +4,159 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
+use Closure;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 
-/** What evidence does to an invocation: INVOCATION_LIFECYCLE.md, "Evidence". */
+/** What evidence does to an invocation, and what is kept of it: INVOCATION_LIFECYCLE.md, "Evidence". */
 final class EvidenceTest extends StoreTestCase
 {
     #[Test]
-    #[DataProvider('evidence')]
-    public function evidenceEndsAnUnknownInvocationWhoeverBringsIt(InvocationObservation $says, InvocationState $end): void
+    #[DataProvider('claims')]
+    public function evidenceEndsAnUnknownInvocationWhoeverBringsIt(bool $happened, InvocationState $end): void
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
         $worker = $this->worker();
+        $this->now = 140;
 
-        self::assertSame(PersistenceOutcome::Saved, $worker->reconcile($unknown, self::receipt($says)));
+        self::assertSame(PersistenceOutcome::Saved, $worker->reconcile($unknown, self::evidence('receipt-981', $happened)));
         $ended = $worker->load('acme', 'inv-1');
-        self::assertSame([$end, 'receipt-981'], [$ended?->state, $ended?->reference]);
+        self::assertSame([$end, 'receipt-981', $unknown->revision + 1, $unknown->fence], [$ended?->state, $ended?->reference, $ended?->revision, $ended?->fence]);
+        self::assertSame(['receipt-981' => $happened ? 'happened at 140' : 'did not happen at 140'], $this->kept());
     }
 
-    /** @return iterable<string, array{InvocationObservation, InvocationState}> */
-    public static function evidence(): iterable
+    /** @return iterable<string, array{bool, InvocationState}> */
+    public static function claims(): iterable
     {
-        yield 'it happened' => [InvocationObservation::ReconciledSuccess, InvocationState::Succeeded];
-        yield 'it did not happen' => [InvocationObservation::ReconciledAbsence, InvocationState::Failed];
+        yield 'it happened' => [true, InvocationState::Succeeded];
+        yield 'it did not happen' => [false, InvocationState::Failed];
+    }
+
+    #[Test]
+    public function evidenceDoesNotNeedTheNewestRecord(): void
+    {
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
+        $this->now = 130;
+        self::assertNotNull($this->worker()->takeOver($unknown));
+
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('ends')]
+    public function evidenceChangesNoEndButIsKept(InvocationState $end, bool $happened, PersistenceOutcome $answer): void
+    {
+        $ended = $this->bring($this->worker(), $end);
+        $this->now = 140;
+
+        self::assertSame($answer, $this->worker()->reconcile($ended, self::evidence('audit-7', $happened)));
+        self::assertEquals($ended, $this->worker()->load('acme', 'inv-1'));
+        self::assertSame(['audit-7' => $happened ? 'happened at 140' : 'did not happen at 140'], $this->kept());
+    }
+
+    /** @return iterable<string, array{InvocationState, bool, PersistenceOutcome}> */
+    public static function ends(): iterable
+    {
+        foreach (self::finalStates() as $name => [$end]) {
+            $didHappen = $end === InvocationState::Succeeded;
+            yield "{$name}: it happened" => [$end, true, $didHappen ? PersistenceOutcome::Replayed : PersistenceOutcome::Conflict];
+            yield "{$name}: it did not happen" => [$end, false, $didHappen ? PersistenceOutcome::Conflict : PersistenceOutcome::Replayed];
+        }
+    }
+
+    #[Test]
+    public function theSameEvidenceIsRecognisedAndKeptOnce(): void
+    {
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
+        $this->now = 200;
+
+        self::assertSame(PersistenceOutcome::Replayed, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
+        self::assertSame(['receipt-981' => 'happened at 100'], $this->kept());
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aProviderThatContradictsItselfLeavesBothAnswers(): void
+    {
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
+        $this->now = 200;
+
+        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($unknown, self::evidence('receipt-981', false)));
+        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($unknown, self::evidence('audit-7', false)));
+        self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-1')?->state);
+        self::assertSame(['audit-7' => 'did not happen at 200', 'receipt-981' => 'happened at 100, did not happen at 200'], $this->kept());
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('firstUses')]
+    public function aReferenceBelongsToTheFirstInvocation(Closure $firstUse): void
+    {
+        $firstUse($this);
+        $second = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2'));
+        $before = $this->kept();
+
+        foreach ([true, false] as $happened) {
+            self::assertSame(PersistenceOutcome::Denied, $this->worker()->reconcile($second, self::evidence('receipt-981', $happened)));
+        }
+        self::assertEquals($second, $this->worker()->load('acme', 'inv-2'));
+        self::assertSame($before, $this->kept());
+    }
+
+    /** @return iterable<string, array{Closure(self): void}> */
+    public static function firstUses(): iterable
+    {
+        yield 'as evidence' => [static function (self $test): void {
+            $test->worker()->reconcile($test->bring($test->worker(), InvocationState::Unknown), self::evidence('receipt-981'));
+        }];
+        yield 'as evidence against an end' => [static function (self $test): void {
+            $test->worker()->reconcile($test->bring($test->worker(), InvocationState::Failed), self::evidence('receipt-981'));
+        }];
+        yield 'as the id that its effect returned' => [static function (self $test): void {
+            $worker = $test->worker();
+            $worker->commit($test->bring($worker, InvocationState::Running), InvocationObservation::CompletionVerified, 'receipt-981');
+        }];
+    }
+
+    #[Test]
+    public function theIdThatAnEffectReturnedIsAlsoEvidenceForIt(): void
+    {
+        $worker = $this->worker();
+        $ended = $worker->commit($this->bring($worker, InvocationState::Running), InvocationObservation::CompletionVerified, 'receipt-981');
+
+        self::assertNotNull($ended);
+        self::assertSame(PersistenceOutcome::Replayed, $worker->reconcile($ended, self::evidence('receipt-981')));
+    }
+
+    #[Test]
+    public function anotherTenantCanHaveTheSameReference(): void
+    {
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($this->bring($this->worker(), InvocationState::Unknown), self::evidence('receipt-981')));
+        $globex = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(tenant: 'globex'));
+
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($globex, self::evidence('receipt-981')));
     }
 
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('held')]
-    public function evidenceEndsNothingThatAWorkerStillHolds(InvocationState $state): void
+    public function evidenceSaysNothingAboutWhatIsNotUnknownYet(InvocationState $state): void
     {
         $held = $this->bring($this->worker(), $state);
 
-        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($held, self::receipt(InvocationObservation::ReconciledSuccess)));
+        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($held, self::evidence('receipt-981')));
         self::assertEquals($held, $this->worker()->load('acme', 'inv-1'));
+        self::assertSame([], $this->kept());
     }
 
     /** @return iterable<string, array{InvocationState}> */
@@ -56,21 +169,52 @@ final class EvidenceTest extends StoreTestCase
 
     #[Test]
     #[Group('fail-closed')]
+    public function evidenceForAnotherRequestOrForNothingEndsNothing(): void
+    {
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
+        $other = (new Proposal(arguments: '{"invoice":"43"}'))->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
+        $gone = (new Proposal(invocation: 'inv-9'))->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
+
+        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($other, self::evidence('receipt-981')));
+        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($gone, self::evidence('receipt-981')));
+        self::assertEquals($unknown, $this->worker()->load('acme', 'inv-1'));
+        self::assertSame([], $this->kept());
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
     public function evidenceThatCannotBeKeptEndsNothing(): void
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
-        $this->db->open()->executeStatement('DROP TABLE kc_ai_agent_resolution');
+        $this->db->open()->executeStatement('DROP TABLE kc_ai_agent_evidence');
 
         try {
-            $this->worker()->reconcile($unknown, self::receipt(InvocationObservation::ReconciledSuccess));
+            $this->worker()->reconcile($unknown, self::evidence('receipt-981'));
             self::fail('Evidence that was not kept does not end an invocation.');
         } catch (QueryException) {
             self::assertEquals($unknown, $this->worker()->load('acme', 'inv-1'));
         }
     }
 
-    private static function receipt(InvocationObservation $says, string $reference = 'receipt-981'): ReconciliationRecord
+    /** @return array<string, string> what each reference said, and at which second it said so first */
+    private function kept(): array
     {
-        return ReconciliationRecord::resolve($says, $reference) ?? throw new \LogicException('The evidence of the test is not a valid one.');
+        $kept = [];
+        foreach ($this->db->open()->executeQuery('SELECT reference, success_seen_at, absence_seen_at FROM kc_ai_agent_evidence')->fetchAllNumeric() as [$reference, $success, $absence]) {
+            self::assertIsString($reference);
+            $kept[$reference] = implode(', ', array_filter([
+                \is_int($success) ? 'happened at ' . $success / 1_000_000 : '',
+                \is_int($absence) ? 'did not happen at ' . $absence / 1_000_000 : '',
+            ], static fn(string $said): bool => $said !== ''));
+        }
+        ksort($kept);
+
+        return $kept;
+    }
+
+    private static function evidence(string $reference, bool $happened = true): ReconciliationRecord
+    {
+        return ($happened ? ReconciliationRecord::happened($reference) : ReconciliationRecord::didNotHappen($reference))
+            ?? throw new \LogicException('The evidence of the test is not a valid one.');
     }
 }

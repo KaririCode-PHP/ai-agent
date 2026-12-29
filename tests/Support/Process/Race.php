@@ -26,8 +26,11 @@ final class Race
         $children = [];
         for ($index = 0; $index < $processes; ++$index) {
             $children[] = Child::run(static function () use ($directory, $index, $runner): void {
-                $go = $runner($index);
-                file_put_contents("{$directory}/ready-{$index}", '');
+                try {
+                    $go = $runner($index);
+                } finally {
+                    file_put_contents("{$directory}/ready-{$index}", '');   // also when it failed: nobody waits for it then
+                }
                 self::until(static fn(): bool => file_exists("{$directory}/go"));
                 file_put_contents("{$directory}/result-{$index}", $go());
             });

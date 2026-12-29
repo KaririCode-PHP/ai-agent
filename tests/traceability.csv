@@ -3,9 +3,9 @@ KC-AI-011-R01,KC-AI-011-T01,Unit\InvocationLifecycleTest; Unit\InvocationLimitsT
 KC-AI-011-R02,KC-AI-011-T02,,to be written with the executor
 KC-AI-011-R03,KC-AI-011-T03,Unit\InvocationIdentityTest; Unit\InvocationTargetTest; Unit\StoredCheckpointTest; Integration\DatabaseCheckpointsTest; Integration\CrashTest,in part
 KC-AI-011-R04,,,not in 0.1.0
-KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\EvidenceTest,in part
+KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\EvidenceTest; Integration\RaceTest,in part
 KC-AI-011-R06,KC-AI-011-T06,Unit\AuthorizationBindingTest; Unit\InvocationTargetTest; Unit\PreDispatchGateTest,in part
 KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\ReplayTest; Integration\DispatchOwnershipTest; Integration\RaceTest; Conformance\DispatchTest,in part
 KC-AI-011-R08,,,not in 0.1.0
 KC-AI-011-R09,,,not in 0.1.0
-KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\DatabaseCheckpointsTest,in part
+KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\DatabaseCheckpointsTest; Integration\EvidenceTest,in part

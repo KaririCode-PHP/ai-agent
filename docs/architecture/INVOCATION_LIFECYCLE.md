@@ -115,10 +115,16 @@ nothing yet, is not evidence.
 
 | The evidence | The invocation | Answer |
 | --- | --- | --- |
-| Speaks about an invocation in `unknown` | Ends as the evidence says | Saved |
+| Speaks about an invocation in `unknown` | Ends as the evidence says. The evidence is kept | Saved |
 | Says what is already stored | Unchanged. The evidence is kept | Replayed |
 | Says the opposite of what is stored | Unchanged. The evidence is kept for a person to look at | Conflict |
-| Speaks about an invocation that a worker still holds | Unchanged. Nothing is kept | Conflict |
-| Was already used for another invocation of the tenant | Unchanged. Nothing is kept | Denied |
+| Speaks about an invocation in `proposed`, `authorized` or `running` | Unchanged. Nothing is kept | Conflict |
+| Has a reference that belongs to another invocation of the tenant | Unchanged. Nothing is kept | Denied |
+
+For every final state except `succeeded`, "it did not happen" is what is already stored, because the effect did not
+happen in any of them.
+
+A reference belongs to the first invocation that it was used for: as evidence, or as the id that its effect returned.
+One receipt cannot prove two payments, so the second use is a mistake of the lookup.
 
 An effect that happened does not prove what it cost. Its cost belongs to the ledger of `kariricode/ai-platform`.

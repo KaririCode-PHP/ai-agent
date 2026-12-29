@@ -17,9 +17,12 @@ enum PersistenceOutcome
     /** The evidence ended the invocation. */
     case Saved;
 
-    /** The store already has it: the same request holds the key. */
+    /** The store already has it: the same request holds the key, or the evidence says what is stored. */
     case Replayed;
 
     /** The store holds something else, and it did not change. */
     case Conflict;
+
+    /** The evidence belongs to another invocation, and nothing of it is kept. */
+    case Denied;
 }

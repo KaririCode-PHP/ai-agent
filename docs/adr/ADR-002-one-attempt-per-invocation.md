@@ -71,7 +71,8 @@ Each state keeps the time at which it was reached. A time is written once.
 - A hash over those fields. It shows a row that was changed by hand or damaged, and such a row is refused with an
   exception. It does not stop somebody who can write to the table.
 - The state, the times, and a reference to what proves the end: an id that the effect returned, or the evidence.
-- Each piece of evidence, also the one that contradicts the stored end.
+- Each piece of evidence, also the one that contradicts the stored end: the reference, the invocation, and the times
+  when it said for the first time that the effect happened or that it did not.
 
 It never keeps the arguments, the result of the effect or the text of a failure. A second caller learns the state. An
 application that wants to give the earlier answer again stores it itself, inside the effect.

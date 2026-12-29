@@ -1,8 +1,9 @@
 -- The invocations of kariricode/ai-agent, for SQLite, PostgreSQL, MySQL and MariaDB.
 -- MySQL and MariaDB need a database with the character set utf8mb4.
 --
--- tenant_key, invocation_key, replay_key and attempt_key are the SHA-256 of tenant_id, invocation_id, idempotency_key
--- and attempt_id. The library looks for them alone, because databases differ in how they compare text.
+-- tenant_key, invocation_key, replay_key, attempt_key and reference_key are the SHA-256 of tenant_id, invocation_id,
+-- idempotency_key, attempt_id and reference. The library looks for them alone, because databases differ in how they
+-- compare text.
 --
 -- A time is the number of microseconds since 1970 in UTC. A row has the time of each state that it reached, and until
 -- its end the time when the lease of its worker ends.
@@ -30,6 +31,7 @@ CREATE TABLE kc_ai_agent_checkpoint (
     revision BIGINT NOT NULL CHECK (revision >= 0),
     fence BIGINT NOT NULL CHECK (fence > 0),
     reference VARCHAR(255),
+    reference_key CHAR(64),
     lease_owner CHAR(32) NOT NULL,
     lease_until BIGINT,
     proposed_at BIGINT NOT NULL,
@@ -43,13 +45,17 @@ CREATE TABLE kc_ai_agent_checkpoint (
     CHECK ((lease_until IS NULL) <> (ended_at IS NULL))
 );
 
-CREATE TABLE kc_ai_agent_resolution (
+CREATE INDEX kc_ai_agent_checkpoint_reference ON kc_ai_agent_checkpoint (tenant_key, reference_key);
+
+-- What the references said about an invocation whose outcome was unknown, also what contradicts its end. The times are
+-- those when a reference said for the first time that the effect happened, and that it did not.
+CREATE TABLE kc_ai_agent_evidence (
     tenant_key CHAR(64) NOT NULL,
+    reference_key CHAR(64) NOT NULL,
     invocation_key CHAR(64) NOT NULL,
-    evidence_ref VARCHAR(255) NOT NULL,
-    evidence_key CHAR(64) NOT NULL,
-    resolved_phase VARCHAR(24) NOT NULL,
-    PRIMARY KEY (tenant_key, invocation_key),
-    UNIQUE (tenant_key, evidence_key),
+    reference VARCHAR(255) NOT NULL,
+    success_seen_at BIGINT,
+    absence_seen_at BIGINT,
+    PRIMARY KEY (tenant_key, reference_key),
     FOREIGN KEY (tenant_key, invocation_key) REFERENCES kc_ai_agent_checkpoint (tenant_key, invocation_key)
 );

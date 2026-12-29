@@ -22,9 +22,10 @@ use KaririCode\Database\Exception\QueryException;
 /**
  * Keeps one row for each invocation in the tables of resources/database/agent.sql.
  *
- * Every change is one UPDATE that names the revision and the fence that the
- * worker saw, so of several workers one wins. The lease only says when another
- * worker may take over; it is never what makes a write safe.
+ * Every change of a worker is one UPDATE that names the revision and the fence
+ * that it saw, so of several workers one wins. The lease only says when another
+ * worker may take over; it is never what makes a write safe. Evidence locks the
+ * row instead, because it counts whoever brings it.
  *
  * @internal
  */
@@ -32,6 +33,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
 {
     /** The name of this worker. It is random, so that two workers never share one. */
     private string $owner;
+
+    private StoredEvidence $evidence;
 
     /**
      * @param Connection $writer a session on the primary server, because a replica can answer with an older state
@@ -43,6 +46,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         private Closure $now,
     ) {
         $this->owner = bin2hex(random_bytes(16));
+        $this->evidence = new StoredEvidence($writer);
     }
 
     #[\Override]
@@ -150,11 +154,50 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     public function reconcile(InvocationCheckpoint $unknown, ReconciliationRecord $evidence): PersistenceOutcome
     {
         $this->refuseOpenTransaction();
-        $ended = $unknown->after($evidence->observation, $evidence->evidence);
+        $outcome = PersistenceOutcome::Conflict;
+        try {
+            $this->writer->transactional(function () use ($unknown, $evidence, &$outcome): void {
+                $outcome = $this->settle($unknown, $evidence);
+            });
+        } catch (QueryException $failure) {
+            // A reference is unique in the tenant, and another worker can have used this one at the same moment.
+            return $this->evidence->belongsToAnother($unknown, $evidence) ? PersistenceOutcome::Denied : throw $failure;
+        }
 
-        return $ended !== null && true === $this->writer->transactional(fn(): bool => $this->settle(from: $unknown, to: $ended, evidence: $evidence))
-            ? PersistenceOutcome::Saved
-            : PersistenceOutcome::Conflict;
+        return $outcome;
+    }
+
+    /** Runs in a transaction, so that an end is never stored without its evidence. */
+    private function settle(InvocationCheckpoint $unknown, ReconciliationRecord $evidence): PersistenceOutcome
+    {
+        $keys = StoredCheckpoint::keys($unknown);
+        $row = ['tenant_key' => $keys['tenant_key'], 'invocation_key' => $keys['invocation_key']];
+        // Changes nothing and locks the row, so that whoever comes second sees what the first one wrote.
+        $this->execute('UPDATE kc_ai_agent_checkpoint SET revision = revision WHERE tenant_key = ? AND invocation_key = ?', array_values($row));
+        $stored = $this->find($unknown, 'invocation_key');
+        if ($stored === null || StoredCheckpoint::keys($stored) !== $keys) {
+            return PersistenceOutcome::Conflict;
+        }
+
+        $ended = $stored->after($evidence->happened ? InvocationObservation::ReconciledSuccess : InvocationObservation::ReconciledAbsence, $evidence->reference);
+        if ($ended === null && !$stored->state->isTerminal()) {
+            return PersistenceOutcome::Conflict;
+        }
+
+        if ($this->evidence->belongsToAnother($stored, $evidence)) {
+            return PersistenceOutcome::Denied;
+        }
+
+        $at = ($this->now)();
+        $this->evidence->keep(invocation: $stored, evidence: $evidence, at: $at);
+        if ($ended === null) {
+            return $evidence->happened === ($stored->state === InvocationState::Succeeded) ? PersistenceOutcome::Replayed : PersistenceOutcome::Conflict;
+        }
+
+        $changes = $this->changes(from: $stored, to: $ended, at: $at);
+        $this->writer->update(table: 'kc_ai_agent_checkpoint', data: $changes, criteria: $row, types: self::types(array_values($changes)));
+
+        return PersistenceOutcome::Saved;
     }
 
     /**
@@ -166,16 +209,13 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     {
         $keys = StoredCheckpoint::keys($from);
         $holds = $from->fence === $to->fence;
-        $ends = $to->state->isTerminal();
-        $reached = ($ends ? 'ended' : $to->state->value) . '_at';
+        $changes = $this->changes(from: $from, to: $to, at: $at);
         $written = $this->execute(
-            "UPDATE kc_ai_agent_checkpoint
-                SET phase = ?, revision = ?, fence = ?, reference = ?, lease_owner = ?, lease_until = ?, {$reached} = COALESCE({$reached}, ?)
+            'UPDATE kc_ai_agent_checkpoint SET ' . implode(' = ?, ', array_keys($changes)) . ' = ?
                 WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ? AND fence = ?
-                AND " . ($holds ? 'lease_owner = ?' : 'lease_until <= ?'),
+                AND ' . ($holds ? 'lease_owner = ?' : 'lease_until <= ?'),
             [
-                $to->state->value, $to->revision, $to->fence, $to->reference,
-                $this->owner, $ends ? null : $this->leaseFrom($at), StoredCheckpoint::micros($at),
+                ...array_values($changes),
                 $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision, $from->fence,
                 $holds ? $this->owner : StoredCheckpoint::micros($at),
             ],
@@ -184,26 +224,22 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         return $written === 1;
     }
 
-    /** Runs in a transaction: the end and its evidence are written together. */
-    private function settle(InvocationCheckpoint $from, InvocationCheckpoint $to, ReconciliationRecord $evidence): bool
+    /** @return array<string, int|string|null> the columns that a change writes; the time of a state only when it is a new one */
+    private function changes(InvocationCheckpoint $from, InvocationCheckpoint $to, DateTimeImmutable $at): array
     {
-        $keys = StoredCheckpoint::keys($from);
-        $written = $this->execute(
-            'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, reference = ?, lease_until = NULL, ended_at = ?
-                WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ?',
-            [
-                $to->state->value, $to->revision, $to->reference, StoredCheckpoint::micros(($this->now)()),
-                $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision,
-            ],
-        );
-        if ($written === 1) {
-            $this->execute(
-                'INSERT INTO kc_ai_agent_resolution (tenant_key, invocation_key, evidence_ref, evidence_key, resolved_phase) VALUES (?, ?, ?, ?, ?)',
-                [$keys['tenant_key'], $keys['invocation_key'], $evidence->evidence, hash('sha256', $evidence->evidence), $to->state->value],
-            );
-        }
+        $ends = $to->state->isTerminal();
+        $reached = ($ends ? 'ended' : $to->state->value) . '_at';
 
-        return $written === 1;
+        return [
+            'phase' => $to->state->value,
+            'revision' => $to->revision,
+            'fence' => $to->fence,
+            'reference' => $to->reference,
+            'reference_key' => $to->reference === null ? null : hash('sha256', $to->reference),
+            'lease_owner' => $this->owner,
+            'lease_until' => $ends ? null : $this->leaseFrom($at),
+            ...($from->state === $to->state ? [] : [$reached => StoredCheckpoint::micros($at)]),
+        ];
     }
 
     private function refuseOpenTransaction(): void
