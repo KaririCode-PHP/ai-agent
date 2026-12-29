@@ -20,14 +20,53 @@ use KaririCode\Database\Enum\ParameterType;
 use KaririCode\Database\Exception\QueryException;
 
 /**
- * Keeps one row for each invocation in the tables of resources/database/agent.sql.
+ * Keeps one row for each invocation in SQLite, PostgreSQL, MySQL or MariaDB.
  *
  * Every change of a worker is one UPDATE that names the revision and the fence
  * that it saw, so of several workers one wins. The lease only says when another
  * worker may take over; it is never what makes a write safe. Evidence locks the
  * row instead, because it counts whoever brings it.
  *
- * @internal
+ * An application builds the store and hands it to an InvocationExecutor. The
+ * methods are internal.
+ *
+ * Preconditions: the tables of resources/database/agent.sql exist. The
+ * connection goes to the primary server, because a replica can answer with an
+ * older state. No transaction of the application is open on it. The clocks of
+ * all workers agree: one that is ahead by more than the lease minus the time of
+ * the effect takes over an invocation whose effect still runs.
+ *
+ * Thread-safety: several workers use the same tables at the same time. One
+ * object belongs to one process, like its connection.
+ *
+ * Side effects: reads and writes the two tables. Deletes nothing.
+ *
+ * Example:
+ *
+ * ```php
+ * use Composer\InstalledVersions;
+ * use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+ * use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+ * use KaririCode\Database\Core\Connection\ConnectionFactory;
+ * use KaririCode\Database\ValueObject\ConnectionParams;
+ *
+ * $connection = (new ConnectionFactory())->createConnection(new ConnectionParams(driver: 'pdo_sqlite'));
+ *
+ * // once, for example in a migration
+ * $tables = InstalledVersions::getInstallPath('kariricode/ai-agent') . '/resources/database/agent.sql';
+ * $connection->executeStatement((string) file_get_contents($tables));
+ *
+ * $store = new DatabaseCheckpoints(
+ *     writer: $connection,
+ *     limits: new InvocationLimits(effectSeconds: 10, leaseSeconds: 30),
+ *     now: static fn () => new DateTimeImmutable(),
+ * );
+ * assert($store instanceof DatabaseCheckpoints);   // goes into the InvocationExecutor
+ * ```
+ *
+ * References: KC-AI-011-R01, R03, R05, R07; ADR-002.
+ *
+ * @experimental
  */
 final readonly class DatabaseCheckpoints implements CheckpointStore
 {
@@ -37,7 +76,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     private StoredEvidence $evidence;
 
     /**
-     * @param Connection $writer a session on the primary server, because a replica can answer with an older state
+     * @param Connection $writer a session on the primary server
      * @param Closure(): DateTimeImmutable $now
      */
     public function __construct(
@@ -167,9 +206,9 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     {
         $conditions = [StoredCheckpoint::micros($at), $this->limits->reconciliations];
         $row = $this->writer->executeQuery(
-            'SELECT * FROM kc_ai_agent_checkpoint WHERE lease_until <= ? AND fence <= ? ORDER BY lease_until LIMIT 1',
-            $conditions,
-            self::types($conditions),
+            sql: 'SELECT * FROM kc_ai_agent_checkpoint WHERE lease_until <= ? AND fence <= ? ORDER BY lease_until LIMIT 1',
+            params: $conditions,
+            types: self::types($conditions),
         )->fetchAssociative();
 
         try {

@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Conformance;
 
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 #[Group('fail-closed')]
 final class DevKitProvenanceTest extends TestCase
 {
-    public function testDevelopmentWorkflowRequiresPinnedVerifierAndAttestationBeforeGates(): void
+    #[Test]
+    public function theWorkflowVerifiesTheDevKitBeforeItRunsAGate(): void
     {
         $root = dirname(__DIR__, 2);
         $workflow = (string) file_get_contents($root . '/.github/workflows/ci.yml');
@@ -24,7 +26,9 @@ final class DevKitProvenanceTest extends TestCase
         }
         self::assertMatchesRegularExpression("/^  GH_CLI_VERSION: '[0-9]+\\.[0-9]+\\.[0-9]+'$/m", $workflow);
         self::assertMatchesRegularExpression("/^  KCODE_VERSION: '[0-9]+\\.[0-9]+\\.[0-9]+'$/m", $workflow);
-        self::assertMatchesRegularExpression('/run: bash tools\/ci\/install-admitted-devkit\.sh\s+- name: Execute the official DevKit development gates\s+run: \|\s+kcode --no-docker init/', $workflow);
+        $installs = \preg_match_all('/run: bash tools\/ci\/install-admitted-devkit\.sh\n\s+- name: .+\n\s+run: \|\n\s+kcode --no-docker init\n/', $workflow);
+        self::assertGreaterThan(0, $installs);
+        self::assertSame($installs, substr_count($workflow, 'kcode --no-docker init'), 'Each job installs the verified kcode just before it uses it.');
         foreach ([
             'set -euo pipefail',
             '.verification.verified == true',

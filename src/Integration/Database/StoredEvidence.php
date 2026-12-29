@@ -31,15 +31,15 @@ final readonly class StoredEvidence
         $owner = $this->owner($tenant, $reference);
         if ($owner === $mine) {
             $this->writer->executeStatement(
-                "UPDATE kc_ai_agent_evidence SET {$seen} = COALESCE({$seen}, ?) WHERE tenant_key = ? AND reference_key = ? AND invocation_key = ?",
-                [StoredCheckpoint::micros($at), $tenant, $reference, $mine],
-                [ParameterType::INTEGER->value],
+                sql: "UPDATE kc_ai_agent_evidence SET {$seen} = COALESCE({$seen}, ?) WHERE tenant_key = ? AND reference_key = ? AND invocation_key = ?",
+                params: [StoredCheckpoint::micros($at), $tenant, $reference, $mine],
+                types: [ParameterType::INTEGER->value],
             );
 
             return true;
         }
 
-        if ($owner !== null || $this->wasReturnedByAnother($tenant, $reference, $mine)) {
+        if ($owner !== null || $this->wasReturnedByAnother(tenant: $tenant, reference: $reference, mine: $mine)) {
             return false;
         }
 

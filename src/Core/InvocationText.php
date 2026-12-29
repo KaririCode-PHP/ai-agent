@@ -12,7 +12,7 @@ namespace KaririCode\AI\Agent\Core;
  *
  * @internal
  */
-final class InvocationText
+final readonly class InvocationText
 {
     /** @param int<1, 512> $maximum the most characters, not bytes */
     public static function isBounded(string $value, int $maximum): bool

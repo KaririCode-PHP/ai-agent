@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Conformance;
 
 use KaririCode\AI\Agent\Exception\AgentCode;
-use KaririCode\AI\Agent\Tests\Support\SourceTypes;
+use KaririCode\AI\Agent\Tests\Support\SourceTree;
 use KaririCode\Contract\Exception\ExceptionInterface;
 use KaririCode\Exception\ErrorCodeTable;
 use PHPUnit\Framework\Attributes\Test;
@@ -52,7 +52,7 @@ final class ExceptionShapeTest extends TestCase
     private static function exceptions(): array
     {
         return array_values(array_filter(
-            SourceTypes::all(),
+            SourceTree::types(),
             static fn(ReflectionClass $type): bool => $type->implementsInterface(Throwable::class),
         ));
     }

@@ -23,7 +23,7 @@ use ReflectionClass;
  *
  * @internal
  */
-final class StoredCheckpoint
+final readonly class StoredCheckpoint
 {
     /** @return array{tenant_key: string, invocation_key: string, replay_key: string, attempt_key: string, binding_hash: string} */
     public static function keys(InvocationCheckpoint $checkpoint): array
