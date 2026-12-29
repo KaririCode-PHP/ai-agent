@@ -58,10 +58,11 @@ final readonly class TestDatabase
         return $connection;
     }
 
+    /** Also removes the two files beside a SQLite database: a process that died could not do it. */
     public function remove(): void
     {
         if ($this->file !== null) {
-            unlink($this->file);
+            array_map(unlink(...), array_filter([$this->file, "{$this->file}-wal", "{$this->file}-shm"], file_exists(...)));
         }
     }
 
