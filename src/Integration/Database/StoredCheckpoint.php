@@ -24,13 +24,14 @@ use KaririCode\Serializer\Core\CanonicalJson;
  */
 final class StoredCheckpoint
 {
-    /** @return array{tenant_key: string, invocation_key: string, replay_key: string, binding_hash: string} */
+    /** @return array{tenant_key: string, invocation_key: string, replay_key: string, attempt_key: string, binding_hash: string} */
     public static function keys(InvocationCheckpoint $checkpoint): array
     {
         return [
             'tenant_key' => hash('sha256', $checkpoint->binding->tenantId),
             'invocation_key' => hash('sha256', $checkpoint->identity->invocationId),
             'replay_key' => hash('sha256', $checkpoint->identity->idempotencyKey),
+            'attempt_key' => hash('sha256', $checkpoint->identity->attemptId),
             // As text, because canonical JSON refuses an integer that a double cannot hold, such as the year 9999.
             'binding_hash' => hash('sha256', CanonicalJson::of(array_map(strval(...), self::proposal($checkpoint)))),
         ];

@@ -21,11 +21,11 @@ final class RaceTest extends StoreTestCase
     private const int WORKERS = 20;
 
     #[Test]
-    public function oneWorkerStoresTheProposal(): void
+    public function oneWorkerStoresTheRequest(): void
     {
-        self::assertOneOf('Inserted', 'Replayed', Race::run(self::WORKERS, function (): Closure {
+        self::assertOneOf('Inserted', 'Replayed', Race::run(self::WORKERS, function (int $index): Closure {
             $worker = $this->worker();
-            $proposed = (new Proposal())->checkpoint();
+            $proposed = (new Proposal(invocation: "inv-{$index}", attempt: "attempt-{$index}"))->checkpoint();
 
             return static fn(): string => $worker->register($proposed)->name;
         }));

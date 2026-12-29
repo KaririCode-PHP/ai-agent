@@ -65,33 +65,51 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
 
             return PersistenceOutcome::Inserted;
         } catch (QueryException $failure) {
-            return $this->compare($proposed) ?? throw $failure;
+            return $this->taken($proposed) ?? throw $failure;
         }
     }
 
-    /** What the store already holds for the invocation or for its key; null when it holds neither. */
-    private function compare(InvocationCheckpoint $proposed): ?PersistenceOutcome
+    /** Who made the database refuse a new row, whose keys are unique in the tenant; null when it was something else. */
+    private function taken(InvocationCheckpoint $proposed): ?PersistenceOutcome
     {
-        $keys = StoredCheckpoint::keys($proposed);
-        $row = $this->writer->executeQuery(
-            'SELECT binding_hash FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND (invocation_key = ? OR replay_key = ?)',
-            [$keys['tenant_key'], $keys['invocation_key'], $keys['replay_key']],
-        )->fetchNumeric();
+        $holder = $this->holder($proposed);
+        if ($holder !== null && $holder->binding->sameRequest($proposed->binding)) {
+            return PersistenceOutcome::Replayed;
+        }
 
-        return match ($row) {
-            false => null,
-            [$keys['binding_hash']] => PersistenceOutcome::Replayed,
-            default => PersistenceOutcome::Conflict,
-        };
+        $other = $holder ?? $this->find($proposed, 'invocation_key') ?? $this->find($proposed, 'attempt_key');
+
+        return $other === null ? null : PersistenceOutcome::Conflict;
+    }
+
+    #[\Override]
+    public function holder(InvocationCheckpoint $proposed): ?InvocationCheckpoint
+    {
+        return $this->find($proposed, 'replay_key');
     }
 
     #[\Override]
     public function load(string $tenantId, string $invocationId): ?InvocationCheckpoint
     {
-        $row = $this->writer->executeQuery(
-            'SELECT * FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND invocation_key = ?',
-            [hash('sha256', $tenantId), hash('sha256', $invocationId)],
-        )->fetchAssociative();
+        return $this->read(tenant: hash('sha256', $tenantId), column: 'invocation_key', key: hash('sha256', $invocationId));
+    }
+
+    /**
+     * The stored invocation that shares a key with this one.
+     *
+     * @param 'attempt_key'|'invocation_key'|'replay_key' $column
+     */
+    private function find(InvocationCheckpoint $invocation, string $column): ?InvocationCheckpoint
+    {
+        $keys = StoredCheckpoint::keys($invocation);
+
+        return $this->read(tenant: $keys['tenant_key'], column: $column, key: $keys[$column]);
+    }
+
+    /** @param 'attempt_key'|'invocation_key'|'replay_key' $column */
+    private function read(string $tenant, string $column, string $key): ?InvocationCheckpoint
+    {
+        $row = $this->writer->executeQuery("SELECT * FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND {$column} = ?", [$tenant, $key])->fetchAssociative();
 
         return $row === false ? null : StoredCheckpoint::restore($row);
     }

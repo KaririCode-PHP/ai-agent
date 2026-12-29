@@ -27,11 +27,17 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 interface CheckpointStore
 {
     /**
-     * Stores a new invocation under its idempotency key. This worker holds it.
+     * Stores a new invocation under its idempotency key, and this worker holds
+     * it. Replayed means that the same request holds the key already. Conflict
+     * means that another request holds it, or that the invocation id or the
+     * attempt id is used.
      *
      * @phpstan-impure
      */
     public function register(InvocationCheckpoint $proposed): PersistenceOutcome;
+
+    /** The invocation that holds the idempotency key of a proposal in its tenant, whatever it asks for. */
+    public function holder(InvocationCheckpoint $proposed): ?InvocationCheckpoint;
 
     public function load(string $tenantId, string $invocationId): ?InvocationCheckpoint;
 

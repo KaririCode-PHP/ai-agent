@@ -99,12 +99,13 @@ After the last one the invocation stays `unknown` and waits for a person.
 | --- | --- |
 | Nothing | The invocation starts |
 | The same person, tenant, target and arguments | The state of that invocation. The effect does not run |
-| Anything else | A conflict |
+| Anything else | A conflict. The answer does not say what holds the key |
 
-A new expiry or a new invocation id does not make it another request. A new key with an invocation id or an attempt id
-that is already used is a conflict too.
+A new expiry, a new invocation id or a new attempt id does not make it another request. A new key with an invocation id
+or an attempt id that the tenant already used is a conflict too.
 
-The answer is the state and never the result of the effect, which the store does not keep.
+With the state comes the reference that the effect returned, if it returned one. The answer is never the result of the
+effect, which the store does not keep.
 
 ## Evidence
 

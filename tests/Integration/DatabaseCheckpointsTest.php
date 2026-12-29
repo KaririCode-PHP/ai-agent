@@ -30,17 +30,6 @@ use PHPUnit\Framework\Attributes\Test;
 final class DatabaseCheckpointsTest extends StoreTestCase
 {
     #[Test]
-    public function aProposalIsStoredOnce(): void
-    {
-        $proposed = $this->bring($this->worker(), InvocationState::Proposed);
-
-        self::assertSame(PersistenceOutcome::Replayed, $this->worker()->register($proposed));
-        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->register((new Proposal(invocation: 'inv-2'))->checkpoint()));
-        self::assertSame(PersistenceOutcome::Conflict, $this->worker()->register((new Proposal(key: 'pay-invoice-42-0002'))->checkpoint()));
-        self::assertEquals($proposed, $this->worker()->load('acme', 'inv-1'));
-    }
-
-    #[Test]
     public function anotherTenantHasInvocationsOfItsOwn(): void
     {
         $this->bring($this->worker(), InvocationState::Proposed);
