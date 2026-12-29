@@ -1,4 +1,7 @@
-name: AI Agent development checks
+# The gates of the KaririCode Specification 4.11.1 (§13.3, §24, §29.1), run with the official DevKit, and the integration
+# tests on every database that the library names. Pinned are: the actions by commit SHA, the databases by the digest of
+# their image, the tools of the gates in devkit.php, and kcode by its signed tag, source commit, SHA-256 and attestation.
+name: CI
 
 on:
   push:
@@ -9,23 +12,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: draft-specification-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   GH_CLI_VERSION: '2.108.0'
   GH_CLI_SHA256: '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e'
-  KCODE_TAG_OBJECT: 'd5618dc57f7afdf3ea4bc3701dbd3c6c631fadd4'
-  KCODE_SOURCE_COMMIT: '8ab8b17bcc5dc1743bbe0b530f7453cef08c33a6'
-  KCODE_BUNDLE_SHA256: 'e4e684418a8dfd8ddbbff4ec88e6ef9b8c951392970d0c93b2aa436fc434cf1e'
-  KCODE_VERSION: '1.14.0'
-  KCODE_SHA256: '02abb14ae870e1a0c11c337f031057e48ac8541bba5bc97f5600d2f0f260e86b'
+  KCODE_TAG_OBJECT: 'b42aa0a6d4c0429d345df3a497f85e1094d6f927'
+  KCODE_SOURCE_COMMIT: '7b680c97de93e75e11bd508d26d97157c7c1d4cc'
+  KCODE_BUNDLE_SHA256: 'e326679a4f6493a8ec82fbe7e7dc3b9682a2345cba3b11b306b6bfb13923bd0c'
+  KCODE_VERSION: '1.15.0'
+  KCODE_SHA256: '27d68088e0d467b7c1f2a3349dab10608198415d88ef086192c7b56169a1bc9a'
 
 jobs:
-  draft:
-    name: Development checks (PHP ${{ matrix.php }})
+  gates:
+    name: Gates (PHP ${{ matrix.php }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -63,9 +66,9 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: xdebug
-          extensions: pdo_sqlite, pdo_pgsql, pdo_mysql, pcntl, posix
+          extensions: pcntl, pdo_mysql, pdo_pgsql, pdo_sqlite, posix
           tools: composer:2.11.4
-      - name: Validate manifest and audit the lock
+      - name: Validate the manifest, install the locked runtime and audit it
         run: |
           composer validate --strict
           composer install --no-interaction --no-plugins --no-scripts
@@ -74,7 +77,7 @@ jobs:
         env:
           DEVKIT_TAG_TOKEN: ${{ github.token }}
         run: bash tools/ci/install-admitted-devkit.sh
-      - name: Execute the official DevKit development gates
+      - name: The gates of the official DevKit
         run: |
           kcode --no-docker init
           composer audit --locked --working-dir=.kcode --abandoned=fail --no-plugins --no-scripts
@@ -89,39 +92,39 @@ jobs:
           kcode --no-docker test --coverage
           kcode --no-docker complexity src
           kcode --no-docker perf:audit
-          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=10
-          kcode --no-docker sbom "$RUNNER_TEMP/agent.cdx.json"
-      - name: Record the deliberately unadmitted declaration check (ADR-003)
-        run: |
-          status=0
-          kcode --no-docker spec:check --json > "$RUNNER_TEMP/spec-check.json" || status=$?
-          cat "$RUNNER_TEMP/spec-check.json"
-          test "$status" -eq 1
-          jq -e '
-            .schema_version == "1.0" and .command == "spec:check"
-            and .status == "failed" and .exit_code == 1
-            and ([.checks[] | select(.status == "failed") | .check] | sort)
-              == ["extra.kariricode.arfa.level", "extra.kariricode.asvs.level"]
-            and ([.checks[] | select(.status == "passed") | .check] | sort)
-              == ["php-cs-fixer", "phpstan", "phpunit", "psalm", "root_configs"]
-            and ([.checks[] | select(.status == "warning") | .check])
-              == ["extra.kariricode.spec"]
-            and ([.checks[] | select(.status != "passed" and .status != "failed" and .status != "warning")] | length) == 0
-          ' "$RUNNER_TEMP/spec-check.json"
-          echo "::warning::spec:check remains failed; the component is not admitted."
-      - name: Validate draft fixtures (not runtime admission)
-        run: |
-          python3 -m venv "$RUNNER_TEMP/schema-venv"
-          source "$RUNNER_TEMP/schema-venv/bin/activate"
-          python -m pip install --disable-pip-version-check --no-deps -r tests/requirements.txt
-          python -m pip check
-          python tests/validate_schemas.py
-          python tests/check_reconciliation.py
-          python -O tests/check_reconciliation.py
+          kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=30
+          kcode --no-docker sbom "$RUNNER_TEMP/sbom.cdx.json"
+      - name: The configuration of the specification, without the two levels that a maintainer has to approve
+        run: bash tools/ci/spec-check.sh
       - name: The integration tests on PostgreSQL 17, MySQL 8.4 and MariaDB 10.11
         run: |
           for server in postgresql://postgres@127.0.0.1:5432 mysql://root@127.0.0.1:3306 mariadb://root@127.0.0.1:3307; do
             echo "::group::$server"
-            AGENT_DATABASE="$server/agent" kcode --no-docker test --testsuite=integration
+            AGENT_DATABASE="$server/agent" kcode --no-docker test --testsuite=integration --fail-on-skipped
             echo "::endgroup::"
           done
+
+  lowest:
+    name: Tests (PHP 8.5, lowest dependencies)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: '8.5'
+          coverage: none
+          extensions: pcntl, pdo_sqlite, posix
+          tools: composer:2.11.4
+      - name: Resolve the lowest versions that the constraints allow
+        run: composer update --prefer-lowest --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+      - name: Verify and install the admitted DevKit artifact
+        env:
+          DEVKIT_TAG_TOKEN: ${{ github.token }}
+        run: bash tools/ci/install-admitted-devkit.sh
+      - name: Every suite, with no test skipped
+        run: |
+          kcode --no-docker init
+          kcode --no-docker test --fail-on-skipped --fail-on-incomplete
