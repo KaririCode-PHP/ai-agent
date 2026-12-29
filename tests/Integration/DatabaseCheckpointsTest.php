@@ -72,6 +72,26 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         self::assertEquals($proposed, $this->worker()->load(str_repeat('😀', 128), str_repeat('😀', 128)));
     }
 
+    /** The ids, the person, the tenant and the reference can hold what somebody outside wrote. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aTextThatLooksLikeSqlIsAValue(): void
+    {
+        $text = "x' OR '1'='1'; DROP TABLE kc_ai_agent_checkpoint; --";
+        $this->bring($this->worker(), InvocationState::Proposed);
+        self::assertNull($this->worker()->load($text, $text));
+
+        $evidence = ReconciliationRecord::happened($text);
+        self::assertNotNull($evidence);
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: $text, attempt: $text, person: $text, tenant: $text));
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, $evidence));
+
+        $ended = $this->worker()->load($text, $text);
+        self::assertSame(InvocationState::Succeeded, $ended?->state);
+        self::assertSame([$text, $text, $text, $text, $text], [$ended->identity->invocationId, $ended->identity->attemptId, $ended->binding->actorId, $ended->binding->tenantId, $ended->reference]);
+        self::assertSame(InvocationState::Proposed, $this->worker()->load('acme', 'inv-1')?->state);
+    }
+
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('changedColumns')]

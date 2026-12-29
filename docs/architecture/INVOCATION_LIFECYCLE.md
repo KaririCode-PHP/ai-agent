@@ -178,6 +178,10 @@ conflict are answers, not failures, and make no event. A listener that fails cha
 A new expiry, a new invocation id or a new attempt id does not make it another request. A new key with an invocation id
 or an attempt id that the tenant already used is a conflict too.
 
+An invocation keeps its key for good, also when it was denied or cancelled. The next try needs a new key. So where several
+persons may ask for the same thing, the application asks its policy before the call too: otherwise somebody who may not
+have it uses the key up, and the next person gets a conflict.
+
 With the state comes the reference that the effect returned, if it returned one. The answer is never the result of the
 effect, which the store does not keep.
 

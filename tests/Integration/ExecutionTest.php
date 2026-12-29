@@ -180,6 +180,19 @@ final class ExecutionTest extends StoreTestCase
 
     #[Test]
     #[Group('fail-closed')]
+    public function aRequestThatWasDeniedKeepsItsKey(): void
+    {
+        $this->policy = new CallbackPolicy(static fn(Identity $person): bool => $person->subject === 'bia');
+        self::assertSame(ExecutionReason::PolicyRefused, $this->execute()->reason);
+
+        $this->context = (new Proposal(person: 'bia'))->context();
+        self::assertEquals(new ExecutionResult(ExecutionReason::Conflict), $this->execute(new Proposal(invocation: 'inv-2', attempt: 'attempt-2', person: 'bia')));
+        self::assertSame([], $this->payments);
+        self::assertSame(ExecutionReason::EffectRan, $this->execute(new Proposal(invocation: 'inv-3', key: 'invoice-42-42-42-42-2', attempt: 'attempt-3', person: 'bia'))->reason);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
     #[DataProvider('questions')]
     public function aPolicyThatFailsRefuses(int $question): void
     {
@@ -462,6 +475,30 @@ final class ExecutionTest extends StoreTestCase
         self::assertEquals(new ExecutionResult(ExecutionReason::PolicyRefused, InvocationState::Denied, failure: new \RuntimeException('The connection is gone.')), $result);
         self::assertSame([], $this->payments);
         $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
+    }
+
+    /** The tables are in every backup, and an event goes where many people read. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function whatTheEffectGetsReturnsOrThrowsIsNeitherStoredNorReported(): void
+    {
+        $private = 'Ana owes the clinic 980.00.';
+        $events = [];
+        $executor = $this->executor(listener: static function (object $event) use (&$events): void {
+            $events[] = $event;
+        });
+        $execute = fn(int $number, Closure $effect): ExecutionResult => $executor->execute(
+            $this->context,
+            (new Proposal(invocation: "inv-{$number}", key: "invoice-42-42-42-{$number}", attempt: "attempt-{$number}", arguments: ['note' => $private]))->proposal(),
+            $effect,
+        );
+
+        self::assertSame($private, $execute(1, static fn(array $arguments): EffectOutcome => EffectOutcome::succeeded($arguments['note'], 'receipt-981'))->result);
+        self::assertSame($private, $execute(2, static fn(array $arguments): never => throw new \RuntimeException($private))->failure?->getMessage());
+
+        $rows = $this->db->open()->executeQuery('SELECT * FROM kc_ai_agent_checkpoint')->fetchAllAssociative();
+        self::assertSame([2, 1], [\count($rows), \count($events)]);
+        self::assertStringNotContainsString($private, print_r([$rows, $events], true));
     }
 
     #[Test]
