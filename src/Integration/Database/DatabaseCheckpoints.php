@@ -161,22 +161,13 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             }
 
             $proof = $this->authority->lookup($stored);
-            if ($proof === null || !self::matchesSubject($stored, $proof->subject)) {
-                return PersistenceOutcome::Denied;
-            }
 
-            return $this->resolve(stored: $stored, proof: $proof->record, fence: $fence);
+            return $proof === null
+                ? PersistenceOutcome::Denied
+                : $this->resolve(stored: $stored, proof: $proof, fence: $fence);
         } catch (\Throwable) {
             return PersistenceOutcome::Unconfirmed;
         }
-    }
-
-    private static function matchesSubject(CheckpointRecord $stored, CheckpointRecord $subject): bool
-    {
-        return $subject->checkpoint->state === InvocationState::Unknown
-            && $subject->fenceToken === $stored->fenceToken
-            && $subject->checkpoint->revision->value === $stored->checkpoint->revision->value
-            && self::digest($subject->checkpoint) === self::digest($stored->checkpoint);
     }
 
     private function resolve(CheckpointRecord $stored, ReconciliationRecord $proof, int $fence): PersistenceOutcome

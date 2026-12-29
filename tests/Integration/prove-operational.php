@@ -11,7 +11,6 @@ use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
-use KaririCode\AI\Agent\Persistence\VerifiedResolution;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointProcessRace;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofConnection;
@@ -42,11 +41,9 @@ try {
     $initial = $fixture->record();
     $authority = new class implements ReconciliationAuthority {
         #[\Override]
-        public function lookup(CheckpointRecord $unknown): ?VerifiedResolution
+        public function lookup(CheckpointRecord $unknown): ?ReconciliationRecord
         {
-            $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'synthetic-42');
-
-            return $proof === null ? null : new VerifiedResolution($unknown, $proof);
+            return ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'synthetic-42');
         }
     };
     $store = static fn(): DatabaseCheckpoints => new DatabaseCheckpoints(writer: $db->open(), original: static fn(): InvocationCheckpoint => $initial, authority: $authority);

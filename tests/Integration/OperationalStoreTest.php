@@ -20,7 +20,6 @@ use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
-use KaririCode\AI\Agent\Persistence\VerifiedResolution;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofConnection;
 use KaririCode\Database\Contract\Connection;
@@ -264,7 +263,7 @@ final class OperationalStoreTest extends TestCase
         self::assertFalse($claim->claim($binding, $attempt));
     }
 
-    public function testResolutionRequiresExactIndependentEvidence(): void
+    public function testUnknownEndsOnlyWithEvidence(): void
     {
         $unknown = $this->uncertain($this->running());
         $authority = new FixtureResolution();
@@ -275,13 +274,7 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
         $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-42');
         self::assertNotNull($proof);
-        $foreign = $this->fixture->record('inv-2')->restore(InvocationState::Unknown, $unknown->checkpoint->revision);
-        self::assertNotNull($foreign);
-        $authority->answer = new VerifiedResolution(new CheckpointRecord($foreign, 4), $proof);
-        self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
-        $authority->answer = new VerifiedResolution(new CheckpointRecord($unknown->checkpoint, 3), $proof);
-        self::assertSame(PersistenceOutcome::Denied, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
-        $authority->answer = new VerifiedResolution($unknown, $proof);
+        $authority->answer = $proof;
         $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_resolution BEGIN SELECT RAISE(ABORT, 'stop'); END");
         self::assertSame(PersistenceOutcome::Unconfirmed, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
         self::assertEquals($unknown, $store->load('tenant-a', 'inv-1'));
@@ -296,11 +289,11 @@ final class OperationalStoreTest extends TestCase
 
     public function testConfirmedAbsenceIsDistinctFromMissingEvidence(): void
     {
-        $unknown = $this->uncertain($this->running());
+        $this->uncertain($this->running());
         $authority = new FixtureResolution();
         $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledAbsence, 'absence-42');
         self::assertNotNull($proof);
-        $authority->answer = new VerifiedResolution($unknown, $proof);
+        $authority->answer = $proof;
         $store = new DatabaseCheckpoints(writer: $this->writer, original: fn(): InvocationCheckpoint => $this->initial, authority: $authority);
         self::assertSame(PersistenceOutcome::Saved, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 4));
         self::assertSame(InvocationState::Failed, $store->load('tenant-a', 'inv-1')?->checkpoint->state);
@@ -311,10 +304,10 @@ final class OperationalStoreTest extends TestCase
 
 final class FixtureResolution implements ReconciliationAuthority
 {
-    public ?VerifiedResolution $answer = null;
+    public ?ReconciliationRecord $answer = null;
 
     #[\Override]
-    public function lookup(CheckpointRecord $unknown): ?VerifiedResolution
+    public function lookup(CheckpointRecord $unknown): ?ReconciliationRecord
     {
         return $this->answer;
     }

@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Persistence;
 
 /**
- * Independent host lookup. Verify provenance and exact tenant, request,
- * invocation and attempt before returning a stable opaque evidence reference.
- * An inconclusive lookup, timeout or missing receipt never proves absence.
+ * Asks the provider what happened to a call whose outcome nobody knows.
+ *
+ * Send the provider the idempotency key or the attempt id of the record, and
+ * compare what it answers with the tenant and the target of the record before
+ * you return evidence. A timeout, an error or an answer that finds nothing yet
+ * is null. Return absence only when the provider confirms that the call did
+ * not take effect and cannot take effect any more.
  *
  * @internal
  */
 interface ReconciliationAuthority
 {
-    public function lookup(CheckpointRecord $unknown): ?VerifiedResolution;
+    public function lookup(CheckpointRecord $unknown): ?ReconciliationRecord;
 }

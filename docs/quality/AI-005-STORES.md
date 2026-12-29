@@ -45,10 +45,10 @@ Leaving Running retires its outbox row in the checkpoint transaction.
 
 DatabaseCheckpoints::reconcile reads the current unknown checkpoint and
 queries a host-supplied ReconciliationAuthority outside the transaction.
-The authority must independently verify the evidence and its subject.
-Use an opaque, tenant-unique reference of at most 255 characters without
-secrets. A subject mismatch, missing authority, inconclusive lookup or
-storage failure cannot close Unknown. The final guarded update, outbox
+The authority compares the answer of the provider with the tenant and the
+target of the record before it returns evidence. Use an opaque, tenant-unique
+reference of at most 255 characters without secrets. A missing authority, an
+inconclusive lookup or a storage failure cannot close Unknown. The final guarded update, outbox
 closure and audit row commit together. The audit is an internal projection,
 not a reconciliation wire payload. It never changes budget accounting.
 
