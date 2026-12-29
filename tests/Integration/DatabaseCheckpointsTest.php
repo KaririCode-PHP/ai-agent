@@ -45,7 +45,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         foreach (InvocationState::cases() as $number => $state) {
-            $held = $this->bring($worker, $state, new Proposal(invocation: "inv-{$number}", key: "pay-invoice-42-000{$number}", attempt: "attempt-{$number}"));
+            $held = $this->bring($worker, $state, new Proposal(invocation: "inv-{$number}", key: "invoice-42-42-42-{$number}", attempt: "attempt-{$number}"));
 
             self::assertEquals($held, $this->worker()->load('acme', "inv-{$number}"));
         }
@@ -100,8 +100,8 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         yield 'tenant' => ['tenant_id', 'globex'];
         yield 'invocation' => ['invocation_id', 'inv-2'];
         yield 'correlation' => ['correlation_id', 'question-8'];
-        yield 'key' => ['idempotency_key', 'pay-invoice-43-0001'];
-        yield 'key hash' => ['replay_key', hash('sha256', 'pay-invoice-43-0001')];
+        yield 'key' => ['idempotency_key', 'invoice-43-43-43-43'];
+        yield 'key hash' => ['replay_key', hash('sha256', 'invoice-43-43-43-43')];
         yield 'attempt' => ['attempt_id', 'attempt-2'];
         yield 'person' => ['actor_id', 'eve'];
         yield 'action' => ['target_action', 'invoice.refund'];
@@ -399,7 +399,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $evidence = ReconciliationRecord::happened('receipt-981');
         self::assertNotNull($evidence);
 
-        yield 'register' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store): mixed => $store->register((new Proposal(invocation: 'inv-2', key: 'pay-invoice-42-0002', attempt: 'attempt-2'))->checkpoint())];
+        yield 'register' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store): mixed => $store->register((new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2'))->checkpoint())];
         yield 'commit' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->commit($held, InvocationObservation::AuthorizationVerified)];
         yield 'claim' => [InvocationState::Authorized, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->claim($held)];
         yield 'take over' => [InvocationState::Running, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->takeOver($held)];

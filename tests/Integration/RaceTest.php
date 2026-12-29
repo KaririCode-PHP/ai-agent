@@ -69,7 +69,7 @@ final class RaceTest extends StoreTestCase
     {
         $unknown = [];
         for ($index = 0; $index < self::WORKERS; ++$index) {
-            $unknown[] = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: "inv-{$index}", key: "pay-invoice-42-0{$index}000", attempt: "attempt-{$index}"));
+            $unknown[] = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: "inv-{$index}", key: "invoice-42-42-42-{$index}", attempt: "attempt-{$index}"));
         }
 
         self::assertOneOf('Saved', 'Denied', Race::run(self::WORKERS, function (int $index) use ($unknown): Closure {

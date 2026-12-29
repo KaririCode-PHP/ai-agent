@@ -23,13 +23,13 @@ final class InvocationIdentityTest extends TestCase
     /** @return iterable<string, array{string, string, string, string}> */
     public static function invalid(): iterable
     {
-        $key = 'pay-invoice-42-0001';
+        $key = 'invoice-42-42-42-42';
         foreach (['missing' => '', 'too long' => str_repeat('a', 129), 'not UTF-8' => "\xFF", 'with a NUL' => "a\0b", 'with a line break' => "a\nb", 'with DEL' => "a\x7F", 'with a C1 control' => "a\u{85}"] as $what => $value) {
             yield "invocation {$what}" => [$value, 'corr', $key, 'attempt'];
             yield "correlation {$what}" => ['id', $value, $key, 'attempt'];
             yield "attempt {$what}" => ['id', 'corr', $key, $value];
         }
-        foreach (['missing' => '', 'too short' => str_repeat('a', 15), 'too long' => str_repeat('a', 256), 'with a space' => 'pay invoice 42 now', 'with a slash' => 'pay/invoice/42/now', 'with a line break at its end' => "{$key}\n", 'with a letter outside ASCII' => 'pay-invoice-42-é'] as $what => $value) {
+        foreach (['missing' => '', 'too short' => str_repeat('a', 15), 'too long' => str_repeat('a', 256), 'with a space' => 'invoice 42 42 42 42', 'with a slash' => 'invoice/42/42/42/42', 'with a line break at its end' => "{$key}\n", 'with a letter outside ASCII' => 'invoice-42-42-42-é'] as $what => $value) {
             yield "key {$what}" => ['id', 'corr', $value, 'attempt'];
         }
     }

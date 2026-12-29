@@ -32,11 +32,11 @@ final class RetentionTest extends StoreTestCase
     #[Test]
     public function onlyWhatEndedLongAgoIsOld(): void
     {
-        $this->endWithEvidence(new Proposal(invocation: 'old', key: 'pay-invoice-41-0001', attempt: 'old'));
-        $this->bring($this->worker(), InvocationState::Running, new Proposal(invocation: 'running', key: 'pay-invoice-42-0001', attempt: 'running'));
-        $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'unknown', key: 'pay-invoice-43-0001', attempt: 'unknown'));
+        $this->endWithEvidence(new Proposal(invocation: 'old', key: 'invoice-41-41-41-41', attempt: 'old'));
+        $this->bring($this->worker(), InvocationState::Running, new Proposal(invocation: 'running', key: 'invoice-42-42-42-42', attempt: 'running'));
+        $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'unknown', key: 'invoice-43-43-43-43', attempt: 'unknown'));
         $this->now = 200;
-        $this->endWithEvidence(new Proposal(invocation: 'new', key: 'pay-invoice-44-0001', attempt: 'new'));
+        $this->endWithEvidence(new Proposal(invocation: 'new', key: 'invoice-44-44-44-44', attempt: 'new'));
 
         $this->delete(1, 200 * 1_000_000);
 

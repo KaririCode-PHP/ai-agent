@@ -17,7 +17,7 @@ final readonly class Proposal
 {
     public function __construct(
         public string $invocation = 'inv-1',
-        public string $key = 'pay-invoice-42-0001',
+        public string $key = 'invoice-42-42-42-42',
         public string $attempt = 'attempt-1',
         public string $person = 'ana',
         public string $tenant = 'acme',

@@ -297,7 +297,7 @@ final class EvidenceTest extends StoreTestCase
 
     private static function anotherPayment(): Proposal
     {
-        return new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2');
+        return new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2');
     }
 
     private static function store(Connection $writer): DatabaseCheckpoints

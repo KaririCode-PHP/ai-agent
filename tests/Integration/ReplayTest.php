@@ -64,8 +64,8 @@ final class ReplayTest extends StoreTestCase
     {
         yield 'the key for other arguments' => [new Proposal(invocation: 'inv-2', attempt: 'attempt-2', arguments: '{"invoice":"43"}')];
         yield 'the key for another person' => [new Proposal(invocation: 'inv-2', attempt: 'attempt-2', person: 'eve')];
-        yield 'an invocation id that is used' => [new Proposal(key: 'pay-invoice-42-0002', attempt: 'attempt-2')];
-        yield 'an attempt id that is used' => [new Proposal(invocation: 'inv-2', key: 'pay-invoice-42-0002')];
+        yield 'an invocation id that is used' => [new Proposal(key: 'invoice-43-43-43-43', attempt: 'attempt-2')];
+        yield 'an attempt id that is used' => [new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43')];
     }
 
     #[Test]

@@ -19,7 +19,7 @@ final class StoredCheckpointTest extends TestCase
     public function theHashOfAStoredRowIsTheSameInEveryVersion(): void
     {
         // SHA-256 of the canonical JSON of the eleven columns, computed with Python.
-        self::assertSame('1c8d97a22526318f31c11d7424dcff73305b4913f7c58594872299a71929b841', StoredCheckpoint::keys((new Proposal())->checkpoint())['binding_hash']);
+        self::assertSame('ec35b79b417ef6025d17b8a68ba6157f70a50fbf2d6408aa4cc7c744e1fb0e56', StoredCheckpoint::keys((new Proposal())->checkpoint())['binding_hash']);
     }
 
     #[Test]
