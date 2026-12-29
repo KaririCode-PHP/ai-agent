@@ -1,12 +1,30 @@
 {
     "name": "kariricode/ai-agent",
-    "description": "Runs an effect that a model proposed at most once: authorized, recorded, and reconciled after a crash.",
+    "description": "Runs what a language model proposed: at most once, after your policy allowed it, and with a record that survives a crash.",
     "type": "library",
+    "keywords": [
+        "kariricode",
+        "ai",
+        "llm",
+        "agent",
+        "authorization",
+        "idempotency",
+        "reconciliation"
+    ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Walmir Silva",
+            "email": "walmir.silva@kariricode.org",
+            "homepage": "https://kariricode.org",
+            "role": "Lead Architect"
+        }
+    ],
     "homepage": "https://kariricode.org/",
     "support": {
         "issues": "https://github.com/KaririCode-PHP/ai-agent/issues",
-        "source": "https://github.com/KaririCode-PHP/ai-agent"
+        "source": "https://github.com/KaririCode-PHP/ai-agent",
+        "security": "https://github.com/KaririCode-PHP/ai-agent/security/policy"
     },
     "require": {
         "php": "^8.4",
@@ -42,7 +60,8 @@
             "@composer audit --locked",
             "@composer audit --locked --working-dir=.kcode",
             "kcode secret:scan --self-test",
-            "kcode secret:scan"
+            "kcode secret:scan",
+            "@test-fail-closed"
         ],
         "sbom": "kcode sbom sbom.cdx.json",
         "check": [

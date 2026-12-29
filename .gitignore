@@ -2,8 +2,6 @@
 vendor/
 .env
 .env.local
-__pycache__/
-.venv/
 /build/
 /.phpunit.cache/
 /.php-cs-fixer.cache
