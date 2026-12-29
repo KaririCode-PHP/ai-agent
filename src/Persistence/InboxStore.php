@@ -40,7 +40,7 @@ namespace KaririCode\AI\Agent\Persistence;
  * assert($inbox->record('acme', 'msg-1', $hash) === PersistenceOutcome::Replayed);
  * ```
  *
- * References: KC-AI-011-R07; ADR-AI-005.
+ * References: KC-AI-011-R07; ADR-002.
  *
  * @api
  */

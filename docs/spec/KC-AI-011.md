@@ -1,77 +1,66 @@
-# KC-AI-011 — Agent Orchestration
+# KC-AI-011: One governed invocation of an effect
 
-Status: proposed normative draft v0.3.0 | Owner: `ai-agent` | Priority: P1
+What `kariricode/ai-agent` 0.1.0 has to do when an application runs an effect that a model proposed, and how a test
+shows it.
 
-## Scope and baseline
+## Scope
 
-Runtime context, Queue, Processor Pipeline and Authorization. The baseline is
-structural or documentary evidence, not runtime certification. The proposed
-component is optional and does not own model inference, MCP transport, or
-knowledge retrieval.
+An invocation is one proposal, one attempt and at most one dispatch, with a durable record, recovery after a crash and
+reconciliation of what stayed uncertain.
 
-## Normative requirements
+The library does not call a model, choose a tool, plan steps or loop over answers. The application does that, or
+another library. Three requirements of this specification are not part of 0.1.0, and each one says so.
 
-- **KC-AI-011-R01** The implementation MUST enforce a bounded state machine.
-- **KC-AI-011-R02** The implementation MUST separate model proposal from tool execution.
-- **KC-AI-011-R03** The implementation MUST persist checkpoints.
-- **KC-AI-011-R04** The implementation MUST require approval for policy-defined effects.
-- **KC-AI-011-R05** The implementation MUST reconcile uncertain outcomes.
-- **KC-AI-011-R06** The implementation MUST bind the authenticated actor,
-  tenant, action, resource, tool, canonical argument digest, and expiry to the
-  authorization decision and recheck the binding before executing an effect.
-- **KC-AI-011-R07** The implementation MUST durably bind the idempotency key to
-  the canonical request before an external effect, deny mismatched reuse, and
-  use compare-and-swap revision and cooperative fencing where applicable.
-- **KC-AI-011-R08** The implementation MUST not release or settle an uncertain
-  budget reservation solely on timeout, local cancellation, or a model claim.
-  Unknown charges retain their reserved ceiling until reconciled by the budget
-  ledger.
-- **KC-AI-011-R09** The implementation MUST validate the invocation and
-  reconciliation wire contracts without coercion and require verified evidence
-  before accepting a conclusive outcome.
-- **KC-AI-011-R10** The implementation MUST verify the scope and provenance of
-  every external observation; proposed tool arguments and external content
-  cannot change identity, tenant, scope or approval.
+## Requirements
 
-## Threat model
+- **KC-AI-011-R01** The implementation MUST accept only the changes of state that
+  [Life of an invocation](../architecture/INVOCATION_LIFECYCLE.md) lists, from the worker that it names. A final state
+  MUST NOT change. The time of an effect and the number of reconciliations MUST have a limit.
+- **KC-AI-011-R02** A proposal MUST NOT reach its effect by itself. The effect MUST receive the very arguments whose
+  digest was approved.
+- **KC-AI-011-R03** The implementation MUST store each change before the step that depends on it. A process with nothing
+  in memory MUST be able to continue the record, also after the authorization expired.
+- **KC-AI-011-R04** The implementation MUST require an approval for the effects that a policy names. *Not in 0.1.0: the
+  policy of the application can refuse such an effect.*
+- **KC-AI-011-R05** An invocation whose outcome is uncertain MUST stay `unknown` until evidence ends it. Recovery MUST
+  NOT run the effect. Evidence that contradicts what is stored MUST be kept.
+- **KC-AI-011-R06** The implementation MUST bind the authenticated person, the tenant, the action, the resource, the
+  tool, the digest of the arguments and the expiry to the authorization. It MUST compare them with the live context and
+  ask the policy again immediately before the effect. A failure of the policy, the clock or the store MUST refuse.
+- **KC-AI-011-R07** The implementation MUST store the idempotency key with its request before the effect. It MUST refuse
+  the key for another request, and answer the same request with the state of the invocation that holds it. A worker that
+  did not claim a dispatch MUST NOT be able to say how it ended, only that nobody knows.
+- **KC-AI-011-R08** An uncertain effect MUST NOT release or settle the budget that was reserved for it. *Not in 0.1.0:
+  the ledger is in `kariricode/ai-platform`, and this library neither reads nor writes it.*
+- **KC-AI-011-R09** The implementation MUST validate the invocation and reconciliation messages that it exchanges with
+  other systems, without converting types. *Not in 0.1.0: the library exchanges no such messages.*
+- **KC-AI-011-R10** Evidence MUST belong to the tenant and to the invocation that it ends. The arguments of a tool and
+  other external content MUST NOT change the identity, the tenant or the scope.
 
-Infinite loops, duplicate effects, crash after external commit, stale workers,
-replay, scope escalation, compromised external content, dishonest or incomplete
-provider accounting and cross-tenant reconciliation. Treat model output and
-retrieved content as untrusted. A valid JSON record, a hash, or a valid signature
-alone does not prove that the authorized effect occurred.
+## What can go wrong
 
-## Acceptance
+An effect that runs twice; a process that dies after the effect and before its record; a worker that comes back after
+another one took over; a request that is sent again; a permission that is withdrawn between the decision and the
+effect; content from outside that tries to change the person or the tenant; evidence that belongs to another tenant.
 
-State transition coverage; crash recovery; concurrent budget and replay tests;
-revocation races; same-key/different-request rejection; tenant-binding checks;
-stale cooperative fencing; absence and success reconciliation with independent
-evidence. Every requirement MUST have a traceable test or an explicit independent
-review record. See the [lifecycle](../architecture/INVOCATION_LIFECYCLE.md).
+What a model writes and what a document says are untrusted. A valid document, a hash or a signature does not prove that
+an effect happened.
 
-## Admission
+## Verification
 
-Apply KaririCode Specification 4.10.0 and ARFA 1.3 at the substantiated
-conformance level. Verify applicable official DevKit gates without weakening
-them, including mandatory security controls. Test PHP 8.4 and 8.5. Record
-commit SHA, tool versions, test results, limitations and artifact digests.
-Missing mandatory evidence prevents release and any declaration of
-conformance.
+Each requirement of 0.1.0 has a test. [`traceability.csv`](../../tests/traceability.csv) names the classes.
 
-## Verification protocol
-
-| Requirement | Test ID | Acceptance oracle |
+| Requirement | Test | What it shows |
 | --- | --- | --- |
-| KC-AI-011-R01 | KC-AI-011-T01 | Illegal transitions rejected; terminal states absorbing |
-| KC-AI-011-R02 | KC-AI-011-T02 | Model proposal cannot directly call handler |
-| KC-AI-011-R03 | KC-AI-011-T03 | Crash after checkpoint resumes with same invocation ID |
-| KC-AI-011-R04 | KC-AI-011-T04 | Missing approval prevents effect |
-| KC-AI-011-R05 | KC-AI-011-T05 | Unknown outcome enters reconciliation, never blind retry |
-| KC-AI-011-R06 | KC-AI-011-T06 | Missing, expired or changed authorization binding prevents effect |
-| KC-AI-011-R07 | KC-AI-011-T07 | Same-key/different-request fails; stale writer cannot commit |
-| KC-AI-011-R08 | KC-AI-011-T08 | Unknown charge retains budget ceiling; authoritative settlement is idempotent |
-| KC-AI-011-R09 | KC-AI-011-T09 | Invalid shape, semantic or provenance claims cannot advance state |
-| KC-AI-011-R10 | KC-AI-011-T10 | Cross-tenant evidence and untrusted scope changes are rejected |
+| KC-AI-011-R01 | KC-AI-011-T01 | Every other change is refused, final states stay, and the reconciliations end |
+| KC-AI-011-R02 | KC-AI-011-T02 | A changed argument does not reach the effect |
+| KC-AI-011-R03 | KC-AI-011-T03 | A process that is killed at any step leaves a record that another process ends correctly |
+| KC-AI-011-R04 | None | Not in 0.1.0 |
+| KC-AI-011-R05 | KC-AI-011-T05 | Recovery never runs the effect, and contradicting evidence is kept |
+| KC-AI-011-R06 | KC-AI-011-T06 | Another person, tenant, target or argument, an expiry, a refusal or a failure prevents the effect |
+| KC-AI-011-R07 | KC-AI-011-T07 | One of many workers wins, and a worker without the claim cannot end a dispatch |
+| KC-AI-011-R08 | None | Not in 0.1.0 |
+| KC-AI-011-R09 | None | Not in 0.1.0 |
+| KC-AI-011-R10 | KC-AI-011-T10 | Another tenant sees nothing, and evidence of another invocation is refused |
 
-All runtime tests MUST run against a pinned candidate revision. Missing evidence
-is NOT_RUN and blocks admission. Synthetic fixtures contain no production secrets.
+The tests of the store run on every database that the library names. They use synthetic data and no secret.

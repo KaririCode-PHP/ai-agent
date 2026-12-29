@@ -31,7 +31,7 @@ namespace KaririCode\AI\Agent\Persistence;
  * assert($intent->status === 'pending' && $intent->dispatchRevision === 2);
  * ```
  *
- * References: KC-AI-011-R03; ADR-AI-005.
+ * References: KC-AI-011-R03; ADR-002.
  *
  * @api
  */

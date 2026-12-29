@@ -62,7 +62,7 @@ use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
  * assert($record->checkpoint->state === InvocationState::Proposed && $record->fenceToken === 7);
  * ```
  *
- * References: KC-AI-011-R03, R07; ADR-AI-005.
+ * References: KC-AI-011-R03, R07; ADR-002.
  *
  * @api
  */

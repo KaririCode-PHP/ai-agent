@@ -8,7 +8,7 @@
 [![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
 [![Spec](https://img.shields.io/badge/Spec-4.10.1%20target-blue)](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e)
 
-Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
+Runs an effect that a model proposed at most once: authorized, recorded, and reconciled after a crash.
 
 **Unreleased v0.3.0 design and internal development candidate.** The namespace presently contains internal PHP lifecycle and immutable checkpoint-preparation types; there is no supported public Agent API, packaged runtime or admitted Composer release.
 
@@ -210,9 +210,10 @@ commit result; these documentation commands are not the full admission suite. Fu
 
 ## Documentation
 
-- [KC-AI-011 — Agent orchestration](docs/spec/KC-AI-011.md)
-- [Invocation lifecycle](docs/architecture/INVOCATION_LIFECYCLE.md)
-- [ADR-001 — Derived waiting](docs/adr/ADR-001-derived-waiting.md)
+- [KC-AI-011: One governed invocation of an effect](docs/spec/KC-AI-011.md)
+- [Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md)
+- [ADR-001: Waiting is derived](docs/adr/ADR-001-derived-waiting.md)
+- [ADR-002: One attempt per invocation](docs/adr/ADR-002-one-attempt-per-invocation.md)
 - [Negative cases](tests/negative-cases.md)
 - [Traceability](tests/traceability.csv)
 - [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)

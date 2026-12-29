@@ -1,39 +1,11 @@
-requirement,test,oracle,status
-KC-AI-011-R01,KC-AI-011-T01,Illegal transitions rejected; terminal states absorbing,NOT_RUN
-KC-AI-011-R02,KC-AI-011-T02,Model proposal cannot directly call handler,NOT_RUN
-KC-AI-011-R03,KC-AI-011-T03,Crash after checkpoint resumes with same invocation ID,NOT_RUN
-KC-AI-011-R04,KC-AI-011-T04,Missing approval prevents effect,NOT_RUN
-KC-AI-011-R05,KC-AI-011-T05,"Unknown outcome enters reconciliation, never blind retry",NOT_RUN
-KC-AI-011-R06,KC-AI-011-T06,Missing or changed authorization binding prevents effect,NOT_RUN
-KC-AI-011-R07,KC-AI-011-T07,Same-key different request fails; stale writer cannot commit,NOT_RUN
-KC-AI-011-R08,KC-AI-011-T08,Unknown charge retains ceiling; authoritative settlement is idempotent,NOT_RUN
-KC-AI-011-R09,KC-AI-011-T09,Shape and semantic validation and verified provenance gate advance,NOT_RUN
-KC-AI-011-R10,KC-AI-011-T10,Cross-tenant evidence and untrusted scope changes are rejected,NOT_RUN
-KC-AI-011-R09,NEG-06,Confirm success or absence requires evidence reference,SCHEMA_ONLY
-KC-AI-011-R09,NEG-08,Numeric strings and exact fractional fences/revisions rejected,SCHEMA_ONLY
-KC-AI-011-R06,AGENT-NEG-11,Required authorization binding fields present,SCHEMA_ONLY
-KC-AI-011-R09,AGENT-NEG-12,Complete SHA-256 digests and valid timestamps required,SCHEMA_ONLY
-KC-AI-011-R08,AGENT-NEG-15,Unknown cannot release ceiling; model usage accounting required,SCHEMA_ONLY
-KC-AI-011-R08,AGENT-NEG-17,Model usage release requires authoritative accounting,SCHEMA_ONLY
-KC-AI-011-R10,NEG-03,Authenticate tenant independently of model input,NOT_RUN
-KC-AI-011-R07,NEG-04,Reject mismatched canonical request for reused key,NOT_RUN
-KC-AI-011-R05,NEG-05,Block direct transitions from unknown,NOT_RUN
-KC-AI-011-R09,NEG-10,Unverified citation cannot satisfy required proof,NOT_RUN
-KC-AI-011-R07,AGENT-NEG-13,Stale revisions and fences cannot commit,NOT_RUN
-KC-AI-011-R05,AGENT-NEG-14,Uncertain cancellation preserves unknown,NOT_RUN
-KC-AI-011-R10,AGENT-NEG-16,Mismatched evidence scope cannot reconcile,NOT_RUN
-KC-AI-011-R06,AGENT-NEG-18,Expired or revoked authorization cannot execute,NOT_RUN
-KC-AI-011-R05,AGENT-NEG-19,Confirmed absence does not authorize automatic resend,NOT_RUN
-KC-AI-011-R09,AGENT-NEG-20,Reject malformed Unicode before draft shape validation,SCHEMA_ONLY
-KC-AI-011-R01,A1-LIFECYCLE-MATRIX,InvocationLifecycleTest evaluates every state and classified observation; not durable runtime,DEVELOPMENT_ONLY
-KC-AI-011-R05,A1-UNKNOWN-TRANSITIONS,InvocationLifecycleTest refuses direct retry and unverifiable terminal state; actual proof resolver absent,DEVELOPMENT_ONLY
-KC-AI-011-R09,A1-STATE-WIRE-SET,InvocationWireStateTest compares backed enum values to schema; no runtime parser,DEVELOPMENT_ONLY
-KC-AI-011-R06,A1-BINDING-COMPARE,AuthorizationBindingTest and InvocationCheckpointTest; no actual policy or tenant adapter,DEVELOPMENT_ONLY
-KC-AI-011-R07,A1-CHECKPOINT-PROPOSAL,InvocationCheckpointTest; no durable CAS or key reservation,DEVELOPMENT_ONLY
-KC-AI-011-R09,A1-TARGET-BOUNDARY,InvocationTargetTest; no wire parser or proof verifier,DEVELOPMENT_ONLY
-KC-AI-011-R07,A1-DBAL-CAS-PROOF,Development-only real DBAL unique key and conditional update races; no production storage adapter,DEVELOPMENT_ONLY
-KC-AI-011-R03,A1-DBAL-PROCESS-DEATH,Development-only before/after commit process-death proof; no checkpoint reconstitution API,DEVELOPMENT_ONLY
-KC-AI-011-R03,A2-OUTBOX-ATOMIC-INTENT,Development-only checkpoint/outbox transaction and before-after commit process death,DEVELOPMENT_ONLY
-KC-AI-011-R07,A2-COOPERATIVE-INBOX,Development-only real local database receipt and counter races and acknowledgement crash boundaries,DEVELOPMENT_ONLY
-KC-AI-011-R05,A2-PENDING-UNKNOWN,Development-only unknown checkpoint refuses local pending intent delivery,DEVELOPMENT_ONLY
-KC-AI-011-R10,RECONCILIATION-TENANT-PROOF-ORACLE,"Synthetic independent tenant proofs with colliding dispatch and receipt identifiers; no production resolver",DEVELOPMENT_ONLY
+requirement,test,classes,state
+KC-AI-011-R01,KC-AI-011-T01,Unit\InvocationLifecycleTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R02,KC-AI-011-T02,,to be written with the executor
+KC-AI-011-R03,KC-AI-011-T03,Integration\OperationalStoreTest,in part
+KC-AI-011-R04,,,not in 0.1.0
+KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R06,KC-AI-011-T06,Unit\AuthorizationBindingTest; Unit\InvocationTargetTest; Unit\PreDispatchGateTest,in part
+KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R08,,,not in 0.1.0
+KC-AI-011-R09,,,not in 0.1.0
+KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\OperationalStoreTest,in part

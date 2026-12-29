@@ -1,0 +1,134 @@
+# ADR-002: One invocation has one attempt, and one row says who may end it
+
+- Status: Accepted
+- Date: 2026-12-29
+
+## Context
+
+A model proposes an effect, such as the payment of invoice 42. The effect runs at a provider, outside the database of
+the application, so no transaction can hold both. Three things go wrong there:
+
+- The process dies between the effect and its record. Nobody in the application knows whether the payment happened.
+- Two workers hold the same request. One runs the effect, and the other one writes what it believes.
+- The same request arrives again, because a person pressed the button twice or a queue delivered a message twice.
+
+The first draft of the store kept a checkpoint, an outbox and an inbox in separate tables. It had four faults:
+
+- A worker that had sent nothing could record "not sent" while the payment of another worker was running. The
+  application read that and paid again.
+- Its rows held hashes only. The application had to keep the whole proposal somewhere else, and could not rebuild it
+  after the authorization expired.
+- It described a second attempt after a failure, and its table had no place for one.
+- Evidence that contradicted the first evidence left no trace.
+
+## Decision
+
+### One attempt
+
+One invocation is one proposal, one attempt and at most one dispatch. To try again is a new invocation, with a new
+idempotency key and a new authorization, and the application decides it. The library never does.
+
+| What the reconciliation finds | The invocation | A new try |
+| --- | --- | --- |
+| The effect happened, with evidence | `succeeded` | None |
+| The effect did not happen and cannot happen any more, with evidence | `failed` | A new invocation, with a new key and a new authorization, if the application decides it |
+| Nothing certain | stays `unknown` | None until evidence ends it |
+
+### One row
+
+One row holds what was approved, the state, and the worker that holds the invocation until its lease ends. Each change
+is one write that names the revision and the fence that the writer saw, so of two writers one wins.
+
+The change to `running` is the claim of the dispatch. It is the last write before the effect, and only its winner may
+run the effect. There is no separate intent.
+
+### Who may say what
+
+| State | The worker that holds the invocation | Another worker, after the lease ended |
+| --- | --- | --- |
+| `proposed`, `authorized` | The next step, `denied` or `cancelled_local` | `cancelled_local`: nothing was sent, and now nothing can be |
+| `running` | How the effect ended, `cancelled_local` when it did not call the effect after all, or `unknown` | `unknown`, and nothing else |
+| `unknown` | Nothing | Nothing. Evidence ends it, whoever brings it |
+
+A worker that lost the invocation can write nothing any more, not even the truth. Its result comes back as evidence.
+
+Recovery takes over what a dead worker left and never runs the effect.
+
+### Time
+
+A claim gives the effect a deadline, and the lease is longer than that. A lease that is not longer than the effect is
+refused. The number of times that recovery asks for evidence has a limit too. After it the invocation stays `unknown`
+and waits for a person.
+
+A refusal just before the effect ends the invocation in the same call. A clock that goes back cannot revive it.
+
+Each state keeps the time at which it was reached. A time is written once.
+
+### What the store keeps
+
+- The four ids, the person, the tenant, the action, the resource, the tool, the digest of the arguments and the expiry.
+  A process with nothing in memory rebuilds the record from them.
+- A hash over those fields. It shows a row that was changed by hand or damaged. It does not stop somebody who can write
+  to the table.
+- The state, the times, and a reference to what proves the end: an id that the effect returned, or the evidence.
+- Each piece of evidence, also the one that contradicts the stored end.
+
+It never keeps the arguments, the result of the effect or the text of a failure. A second caller learns the state. An
+application that wants to give the earlier answer again stores it itself, inside the effect.
+
+### How long, and how to delete
+
+The library deletes nothing. The application deletes finished invocations when their requests cannot come again: once a
+row is gone, its key is new, and the same request would run the effect a second time. An invocation in `running` or
+`unknown` is never deleted because of its age.
+
+`tenant_key` is the SHA-256 of the tenant id in lowercase hexadecimal digits. The order is the same for one tenant and
+for old rows, evidence first:
+
+```sql
+DELETE FROM kc_ai_agent_evidence WHERE tenant_key = ?;
+DELETE FROM kc_ai_agent_checkpoint WHERE tenant_key = ?;
+```
+
+Select a tenant by `tenant_key` and not by `tenant_id`. Some databases compare text without looking at upper and lower
+case, and `acme` would then delete `ACME` too.
+
+## Consequences
+
+- The library promises at most one dispatch. It does not promise exactly one effect: that needs a provider that knows
+  the idempotency key or can be asked afterwards.
+- A lease cannot stop an effect that is running. If an effect ignores its deadline, and the provider says "it did not
+  happen" too early, the invocation ends as `failed` although the effect happened.
+- An invocation costs four writes, each committed by itself. A plain read does not need them.
+- A late result is lost for the record and comes back only as evidence, so an application whose provider cannot be asked
+  has to settle `unknown` by hand.
+- Rows hold the id of a person. They need a period of retention, which only the application knows.
+
+## Alternatives Considered
+
+- **An outbox beside the checkpoint.** Rejected: an outbox hands a message to another process. Here the process that
+  writes the intent also runs the effect, so the second table repeats the row, and the two can disagree about who
+  claimed the dispatch.
+- **Receipts and an inbox.** Rejected: they were a second way to claim, and it allowed a dispatch that had no record.
+  Messages that arrive twice belong to the `Inbox` of `kariricode/queue`.
+- **`kariricode/idempotency` alone.** It is the better choice when the effect is a row of the application's own
+  database: the key, the effect and the result then commit together. It does not know the person, the target or the
+  expiry of an authorization, and nothing in it lists what a dead process left.
+- **A second attempt inside the invocation.** Rejected: after `unknown` it could pay twice, and after `failed` it needs
+  a new authorization, which is what a new invocation is.
+- **A lease that is renewed while the effect runs.** Rejected: PHP cannot renew it while the effect blocks. A lease that
+  is longer than the deadline needs no renewal.
+- **Hashes in the store and the proposal in the application.** Rejected: it needs a second durable copy, and nothing
+  can rebuild the proposal after its expiry.
+- **The result of the effect in the store.** Rejected: it can hold personal data that this library knows nothing about.
+
+## References
+
+- [KC-AI-011](../spec/KC-AI-011.md), requirements R01 to R10.
+- [Life of an invocation](../architecture/INVOCATION_LIFECYCLE.md).
+- [ADR-001](ADR-001-derived-waiting.md): waiting is computed, never stored.
+- [Martin Kleppmann, How to do distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html):
+  why a lease needs a fence.
+- [Stripe, Idempotent requests](https://docs.stripe.com/api/idempotent_requests): the same key with other parameters is
+  an error.
+- [CaMeL](https://arxiv.org/abs/2503.18813): why what a model reads must not decide what runs.

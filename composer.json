@@ -1,6 +1,6 @@
 {
     "name": "kariricode/ai-agent",
-    "description": "Bounded agent orchestration, authorization binding, durable checkpoints and effect reconciliation (pre-release).",
+    "description": "Runs an effect that a model proposed at most once: authorized, recorded, and reconciled after a crash.",
     "type": "library",
     "license": "MIT",
     "homepage": "https://kariricode.org/",

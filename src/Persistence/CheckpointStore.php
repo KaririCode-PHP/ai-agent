@@ -91,7 +91,7 @@ use KaririCode\AI\Agent\Invocation\InvocationRevision;
  * assert($store->load('globex', 'inv-42') === null);   // another tenant sees nothing
  * ```
  *
- * References: KC-AI-011-R03, R07; ADR-AI-005.
+ * References: KC-AI-011-R03, R07; ADR-002.
  *
  * @api
  */

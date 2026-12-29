@@ -34,7 +34,7 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
  * assert($none === null);
  * ```
  *
- * References: KC-AI-011-R05; ADR-AI-005.
+ * References: KC-AI-011-R05; ADR-002.
  *
  * @api
  */

@@ -1,118 +1,123 @@
-# Invocation lifecycle and reconciliation
+# Life of an invocation
 
-Normative design draft 0.3.0. The JSON documents define local record shape, not
-authority or state transition semantics.
+This page says which states an invocation can have, who may change them, and what happens after a crash, for version
+0.1.0. The reasons are in [ADR-002](../adr/ADR-002-one-attempt-per-invocation.md), the requirements in
+[KC-AI-011](../spec/KC-AI-011.md).
 
-## State machine
+## States
 
-| Source | Destination | Required condition |
+| State | Meaning |
+| --- | --- |
+| `proposed` | The request is stored under its idempotency key. Nothing was decided yet |
+| `authorized` | The policy allowed it |
+| `running` | One worker claimed the dispatch. From here on the effect may have happened |
+| `unknown` | Nobody knows whether the effect happened |
+| `succeeded` | The effect happened |
+| `failed` | The effect did not happen, and it cannot happen any more |
+| `denied` | The policy refused it. Nothing was sent |
+| `cancelled_local` | It ended before anything was sent |
+| `cancelled_remote` | The provider confirmed that it cancelled the call |
+
+The last five are final: nothing changes them. A cancellation does not undo an effect that already happened.
+
+```mermaid
+stateDiagram-v2
+    [*] --> proposed
+    proposed --> authorized
+    proposed --> denied
+    proposed --> cancelled_local
+    authorized --> running: claim
+    authorized --> denied
+    authorized --> cancelled_local
+    running --> succeeded
+    running --> failed
+    running --> cancelled_local
+    running --> cancelled_remote
+    running --> unknown
+    unknown --> unknown: no evidence yet
+    unknown --> succeeded: evidence
+    unknown --> failed: evidence
+```
+
+## Who may make a change
+
+The holder is the worker that stored the invocation, or the last one that took it over. Its hold ends with its lease,
+and each of its writes renews the lease.
+
+| From | To | Who | When |
+| --- | --- | --- | --- |
+| `proposed` | `authorized` | The holder | The policy allows it |
+| `proposed`, `authorized` | `denied` | The holder | The policy refuses it |
+| `proposed`, `authorized` | `cancelled_local` | The holder | The identity, the target, the arguments or the time do not fit any more |
+| `proposed`, `authorized` | `cancelled_local` | Another worker, after the lease | It was never claimed, and with this change it cannot be claimed |
+| `authorized` | `running` | The holder | It claims the dispatch. Only one claim can succeed |
+| `running` | `succeeded`, `failed`, `cancelled_remote` | The holder | The effect returned and says so |
+| `running` | `cancelled_local` | The holder | It claimed the dispatch and then did not call the effect |
+| `running` | `unknown` | The holder | The effect threw, came back after its deadline, or does not know |
+| `running` | `unknown` | Another worker, after the lease | It can know nothing else |
+| `unknown` | `unknown` | Another worker, after the lease | It takes its turn to ask for evidence |
+| `unknown` | `succeeded`, `failed` | Whoever brings evidence | See [Evidence](#evidence) |
+
+Every other change is refused. A holder that lost its invocation can write nothing any more.
+
+## Before the effect
+
+1. The request is stored under its key: `proposed`.
+2. The policy is asked: `authorized` or `denied`.
+3. The identity, the tenant, the target, the digest of the arguments and the expiry are compared with the live context.
+   The policy is asked again, because a permission can be withdrawn. Then the comparison is repeated, because the
+   policy takes time.
+4. The dispatch is claimed: `running`. The claim gives the effect a deadline.
+5. The expiry and the deadline are compared with the clock once more, because the claim takes time.
+6. The effect runs, with the arguments that were approved and with the deadline. No transaction is open.
+7. The end is recorded.
+
+A refusal in steps 3 to 5 ends the invocation in the same call: `denied` when the policy refuses, `cancelled_local` in
+every other case. A clock that goes back later cannot revive it.
+
+The person and the tenant come from the authenticated context alone: the subject of the identity and its claim
+`tenant_id`. Nothing that a model wrote can change them.
+
+## After a crash
+
+| The process died | What is stored | What recovery makes of it |
 | --- | --- | --- |
-| proposed | authorized | Policy verifies the complete, immutable authorization binding |
-| proposed or authorized | denied | Scope, policy or required approval fails |
-| proposed or authorized | cancelled_local | The runtime establishes the request has not been sent |
-| authorized | running | Recheck binding and approval, reserve budget, persist invocation and dispatch intent |
-| running | succeeded | Verified completion of the dispatch |
-| running | failed | Deterministic failure, with external outcome and side effects established |
-| running | cancelled_local | Dispatch is proven absent and no external effect remains possible |
-| running | cancelled_remote | Authoritative cancellation confirms that the target cannot still execute |
-| running | unknown | Timeout, network failure, crash, partial response or uncertain cancellation after dispatch |
-| unknown | succeeded | A valid reconciliation independently confirms success |
-| unknown | failed | A valid reconciliation independently confirms absence of the external effect |
+| Before step 1 ended | Nothing | Nothing. The request can come again under the same key |
+| After step 1 or 2 | `proposed` or `authorized` | `cancelled_local` |
+| After step 4, before the effect | `running` | `unknown`, and then what the evidence says |
+| During the effect, or before step 7 ended | `running` | `unknown`, and then what the evidence says |
+| After step 7 | The end | Nothing |
 
-A record that remains unknown can be escalated with a reconciliation record but
-its state does not change. The unknown state is nonterminal and prohibits direct
-transitions to running, succeeded, or failed. Only the two documented transitions
-with independently verified reconciliation may conclude it. Succeeded, failed,
-denied and both confirmed cancellation states are terminal and absorbing.
-Cancellation does not imply reversal of already committed effects or absence of
-charges; accounting follows its independent ledger.
+The third and the fourth row look the same in the store, so recovery never guesses and never runs the effect.
 
-Bound wall-clock time, iterations, bytes and tokens; enforce cancellation and
-deadline outside the model. A local cancellation after transmission without
-proof of a remote outcome must enter unknown, even if the caller has stopped
-waiting.
+A pass of recovery takes the invocation for one lease and asks for evidence once. The number of passes is limited.
+After the last one the invocation stays `unknown` and waits for a person.
 
-## Authorization and identity
+## A request that comes again
 
-Identity and tenancy derive only from the authenticated context. The
-`trust_boundary` field is a runtime-assigned invocation classification; it is
-not a source-trust score, and external input cannot assign it or gain authority
-through it. An authenticated identity with insufficient permission is denied.
-Before every effect validate actor, tenant, action, resource, tool, canonical
-argument digest and expiry against policy; recheck revocation. An approval is
-additional evidence, not permission and not a replacement for authorization.
-Policy-defined irreversible or privileged operations require out-of-band consent
-and the applicable step-up controls before dispatch.
+| Found under the key | Answer |
+| --- | --- |
+| Nothing | The invocation starts |
+| The same person, tenant, target and arguments | The state of that invocation. The effect does not run |
+| Anything else | A conflict |
 
-Pin an approved, interoperable canonicalization algorithm (candidate RFC 8785).
-Reject duplicate JSON keys and invalid encodings before hashing; compute
-SHA-256 digests as complete, lowercase 64-hex strings. The fixture request
-envelope demonstrates actor, tenant, action, resource, tool and argument digest.
-Any additional parameter changing the intended effect must enter the canonical
-request. Transient attempt identity, transport retries and execution outcomes
-do not enter the semantic request hash. The fixture uses only ASCII strings,
-which are serialized deterministically in the schema oracle; it is not a
-general-purpose canonicalization implementation.
+A new expiry or a new invocation id does not make it another request. A new key with an invocation id or an attempt id
+that is already used is a conflict too.
 
-## Checkpoints and idempotency
+The answer is the state and never the result of the effect, which the store does not keep.
 
-Persist the stable invocation ID and the tenant-scoped idempotency key bound to
-the canonical request hash before dispatch. The attempt ID identifies a single
-dispatch; an identical replay returns the stored state or result, and a different
-request hash under the same key fails closed. Expiry or changed principal scopes
-must not authorize a repeat. A lease does not prove that an older worker's
-external operation never happened.
+## Evidence
 
-Use atomic compare-and-swap on the persisted revision. Fencing tokens are
-required for local or cooperative targets which atomically reject stale writers.
-The record permits null or absent fencing tokens because arbitrary external
-services may not support them. The trusted execution policy, not model-supplied
-metadata, determines whether fencing is mandatory. No exactly-once guarantee
-is asserted across independent external services.
+Evidence is a reference that the provider can be asked about, such as a receipt or the entry of a ledger, together with
+what it says: the effect happened, or it did not happen and cannot happen any more. A lookup that times out, or finds
+nothing yet, is not evidence.
 
-## Reconciliation
+| The evidence | The invocation | Answer |
+| --- | --- | --- |
+| Speaks about an invocation in `unknown` | Ends as the evidence says | Saved |
+| Says what is already stored | Unchanged. The evidence is kept | Replayed |
+| Says the opposite of what is stored | Unchanged. The evidence is kept for a person to look at | Conflict |
+| Speaks about an invocation that a worker still holds | Unchanged. Nothing is kept | Conflict |
+| Was already used for another invocation of the tenant | Unchanged. Nothing is kept | Denied |
 
-The reconciliation record identifies the same authenticated tenant, correlation,
-target, idempotency key and attempt. A trusted resolver must check these
-bindings, evidence provenance and scope, target semantics, freshness, and
-concurrency revision before changing state. `confirmed_succeeded` and
-`confirmed_absent` require an independently verifiable evidence reference.
-A provider lookup, billing report, authenticated webhook or manual audit can
-supply a source; its method name does not constitute proof. In particular, a
-billing record need not prove the presence or absence of a tool effect.
-
-If sufficient evidence cannot be obtained, emit `still_unknown_escalated`
-without releasing the reservation or reissuing the request. A confirmed absence
-does not implicitly authorize a new send; a new attempt must satisfy the normal
-authorization and budget gates, preserve request identity and follow explicit
-idempotency policy. A confirmed success does not automatically prove a charge.
-For model usage, `accounting_status` must be supplied and a claim that the
-ceiling was released requires authoritative accounting. The actual settlement
-and any release are idempotent ledger transitions performed only after its
-own verified evidence permits them. Record overruns; do not discard actual
-costs or infer zero from missing usage.
-
-## Draft compatibility
-
-The v0.2.0 invocation example used an actor and argument digest but no durable
-attempt or lifecycle state. The v0.3.0 reference generator included these
-identifiers yet omitted authorization binding, called unknown a terminal state
-and allowed arbitrary digest strings. This consolidated draft keeps the
-authorization binding, makes request identity explicit and uses `state` rather
-than `terminal_state`. A migration must preserve authenticated authority and
-reconstruct missing records from trusted sources, not invent fields or treat
-an old fixture as an approved observation. A runtime parser must not silently
-accept both shapes or coerce scalar values. Draft 2020-12 classifies an integral
-number by value; it is not sufficient to prove PHP integer type at the parsing
-boundary. Reject duplicate object keys, preserve numeric representation, and
-validate the trusted runtime integer type before using a revision or fence.
-
-## Implementation boundary
-
-These record schemas do not create PHP types or public Contract interfaces.
-Before any coding, inspect the official Contract and component interfaces
-at the pinned approved revision and reuse context, identity, authorization,
-provider configuration and resilience boundaries. The candidate run state
-and reconciliation semantics belong to this component. A shared public
-interface should be introduced only after a demonstrated consumer and
-approval under the ecosystem specification.
+An effect that happened does not prove what it cost. Its cost belongs to the ledger of `kariricode/ai-platform`.
