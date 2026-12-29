@@ -78,6 +78,9 @@ A refusal in steps 2 to 5 ends the invocation in the same call: `denied` when th
 every other case. A clock that goes back later cannot revive it. A policy, a clock or a store that fails refuses too.
 When the store cannot record the refusal, recovery ends the invocation.
 
+Two mistakes are exceptions and not answers, and nothing runs then: the record that holds the key is damaged, or the
+connection of the store has an open transaction. Somebody has to correct them first.
+
 The person and the tenant come from the authenticated context alone: the subject of the identity and its claim
 `tenant_id`. Nothing that a model wrote can change them.
 
@@ -143,6 +146,26 @@ the wait after the last pass is over, which takes a day at most.
 
 A record that is damaged stops the call with an exception that names it. It moves back by a day, so the next call goes
 on with the others.
+
+## What the application learns about failures
+
+The answer of `execute()` has the first exception that the library caught, from the policy, the store or the effect. It is
+for the log of the application alone, because it can hold a statement of the database or data of the provider. The
+library never stores it.
+
+A closure of the application can listen. It gets one `InvocationDisrupted` for each of these failures:
+
+| Reason | What happened | The invocation |
+| --- | --- | --- |
+| `CheckFailed` | The context, the policy, the clock or the store failed before the effect, which did not run | Ends as `cancelled_local`, or was never stored |
+| `EffectFailed` | The effect threw an exception or returned something else, or the clock failed after it | `unknown` |
+| `EndNotStored` | The effect ran, and the store does not hold its end: another worker took over, or the database failed | Recovery asks for evidence |
+| `AuthorityFailed` | The authority threw an exception | Stays `unknown` until the next pass |
+| `EvidenceRefused` | The authority named a reference of another invocation, or one that contradicts what is stored | Unchanged |
+
+The event has the ids, the tenant, the reason and the class of the exception. It never has the text of the exception, the
+arguments or the result, because events go to places where these do not belong. A refusal of the policy, an expiry and a
+conflict are answers, not failures, and make no event. A listener that fails changes nothing.
 
 ## A request that comes again
 

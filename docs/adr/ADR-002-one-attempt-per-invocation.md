@@ -75,6 +75,16 @@ A refusal just before the effect ends the invocation in the same call. A clock t
 
 Each state keeps the time at which it was reached. A time is written once.
 
+### What is an answer, and what is an exception
+
+What prevents the effect is an answer with a reason: a correct program has to expect it. A damaged record and an open
+transaction of the application are exceptions, because somebody has to correct them and asking again does not help.
+Recovery also throws when the store fails: "nothing is left" would be a false answer.
+
+The answer carries the first exception that the library caught, for the log of the application, and an event carries only
+its class. The policy and the authority of the application can fail in ways that this library does not know, and hiding
+that would make a mistake look like an outage.
+
 ### What the store keeps
 
 - The four ids, the person, the tenant, the action, the resource, the tool, the digest of the arguments and the expiry.
