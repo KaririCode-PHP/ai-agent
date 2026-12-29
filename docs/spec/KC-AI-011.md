@@ -15,15 +15,16 @@ another library. Three requirements of this specification are not part of 0.1.0,
 
 - **KC-AI-011-R01** The implementation MUST accept only the changes of state that
   [Life of an invocation](../architecture/INVOCATION_LIFECYCLE.md) lists, from the worker that it names. A final state
-  MUST NOT change. The time of an effect and the number of reconciliations MUST have a limit.
+  MUST NOT change. The time of an effect and the number of times that recovery asks for evidence MUST have a limit.
 - **KC-AI-011-R02** A proposal MUST NOT reach its effect by itself: only `InvocationExecutor::execute()` runs one. It
   MUST compute the digest from the arguments, and the effect MUST receive those same arguments.
 - **KC-AI-011-R03** The implementation MUST store each change before the step that depends on it. A process with nothing
   in memory MUST be able to continue the record, also after the authorization expired.
 - **KC-AI-011-R04** The implementation MUST require an approval for the effects that a policy names. *Not in 0.1.0: the
   policy of the application can refuse such an effect.*
-- **KC-AI-011-R05** An invocation whose outcome is uncertain MUST stay `unknown` until evidence ends it. Recovery MUST
-  NOT run the effect. Evidence that contradicts what is stored MUST be kept.
+- **KC-AI-011-R05** An invocation whose outcome is uncertain MUST stay `unknown` until evidence ends it.
+  `InvocationExecutor::recover()` MUST find it after a crash and ask for evidence, and MUST NOT run the effect. Evidence
+  that contradicts what is stored MUST be kept.
 - **KC-AI-011-R06** The implementation MUST bind the authenticated person, the tenant, the action, the resource, the
   tool, the digest of the arguments and the expiry to the authorization. `InvocationExecutor::execute()` MUST compare
   them with the live context and ask the policy again immediately before the effect. A failure of the policy, the clock
@@ -67,11 +68,11 @@ Each requirement of 0.1.0 has a test. [`traceability.csv`](../../tests/traceabil
 
 | Requirement | Test | What it shows |
 | --- | --- | --- |
-| KC-AI-011-R01 | KC-AI-011-T01 | Every other change is refused, final states stay, and the reconciliations end |
+| KC-AI-011-R01 | KC-AI-011-T01 | Every other change is refused, final states stay, and recovery stops to ask |
 | KC-AI-011-R02 | KC-AI-011-T02 | A changed argument does not reach the effect |
 | KC-AI-011-R03 | KC-AI-011-T03 | A process that is killed at any step leaves a record that another process ends correctly. A value of another form is refused |
 | KC-AI-011-R04 | None | Not in 0.1.0 |
-| KC-AI-011-R05 | KC-AI-011-T05 | Recovery never runs the effect, and contradicting evidence is kept |
+| KC-AI-011-R05 | KC-AI-011-T05 | Whatever process dies, and whenever, the record ends with the truth and the effect runs once at most. Contradicting evidence is kept |
 | KC-AI-011-R06 | KC-AI-011-T06 | Another person, tenant, target or argument, an expiry, a refusal or a failure prevents the effect |
 | KC-AI-011-R07 | KC-AI-011-T07 | One of many workers wins, and a worker without the claim cannot end a dispatch |
 | KC-AI-011-R08 | None | Not in 0.1.0 |

@@ -66,8 +66,10 @@ A claim gives the effect a deadline, and the lease is longer than that. A lease 
 refused. After the deadline only a success counts: it is a fact, whenever it comes. "It did not happen" is then most
 often a timeout that was taken for a failure, so the invocation becomes `unknown`.
 
-The number of times that recovery asks for evidence has a limit too. After it the invocation stays `unknown`
-and waits for a person.
+The number of times that recovery asks for evidence has a limit too. After it the invocation stays `unknown` and waits
+for a person. Between two of them the wait doubles, up to a day: a constant wait would either give up during a short
+outage of the provider or ask it thousands of times. The fence counts the passes, because each worker that takes the
+invocation over raises it by one.
 
 A refusal just before the effect ends the invocation in the same call. A clock that goes back cannot revive it.
 

@@ -109,8 +109,39 @@ or the database failed. The answer says so. What happened then comes back as evi
 
 The third and the fourth row look the same in the store, so recovery never guesses and never runs the effect.
 
-A pass of recovery takes the invocation for one lease and asks for evidence once. The number of passes is limited.
-After the last one the invocation stays `unknown` and waits for a person.
+## Recovery
+
+`InvocationExecutor::recover()` takes the invocations whose lease ended, one after the other, the one that waits longest
+first. A scheduler calls it, for example once a minute. Several workers may call it at the same time: each invocation
+goes to one of them.
+
+| Found | What recovery does |
+| --- | --- |
+| `proposed`, `authorized` | Ends it as `cancelled_local`. Nothing was sent, and now nothing can be |
+| `running`, `unknown` | Makes it `unknown`, and asks the `ReconciliationAuthority` of the application once |
+
+It needs no authenticated person. The authority gets the ids, the person, the tenant and the target of the record, and
+asks the provider with them.
+
+Each time counts as one pass. When the authority has no evidence, or fails, the invocation stays `unknown` until the
+next pass. The second pass comes one lease after the first one, and then the wait doubles, up to a day. With the default
+limits the tenth pass comes about eight hours after the crash, and the 14th, the last one, after three and a half days.
+So a provider that was down for a weekend is still asked, with few calls.
+
+After the last pass the invocation stays `unknown` and waits for a person. This statement finds it. Its parameter is the
+number of passes:
+
+```sql
+SELECT tenant_id, invocation_id, idempotency_key, attempt_id, target_tool, running_at
+FROM kc_ai_agent_checkpoint
+WHERE phase = 'unknown' AND fence > ?;
+```
+
+What the person finds out goes the same way as all evidence: the authority says it, for example from a table of the
+application where it looks first. One more run of `recover()`, with a higher limit, then ends the invocation.
+
+A record that is damaged stops the call with an exception that names it. It moves back by a day, so the next call goes
+on with the others.
 
 ## A request that comes again
 
