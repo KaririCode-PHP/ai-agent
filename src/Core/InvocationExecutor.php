@@ -27,10 +27,11 @@ use KaririCode\Contract\Context\ContextStorage;
 /**
  * Runs an effect that a model proposed, at most once, and records how it ended.
  *
- * execute() stores the request, asks the policy, claims the dispatch, runs the
- * effect with the arguments that were approved, and stores the end. The same
- * request under the same key never runs the effect again: its caller gets the
- * state. Something that prevents the effect is an answer and not an exception.
+ * execute() stores the request, asks the policy, claims the dispatch, asks the
+ * policy again, runs the effect with the arguments that were approved, and
+ * stores the end. The same request under the same key never runs the effect
+ * again: its caller gets the state. Something that prevents the effect is an
+ * answer and not an exception.
  *
  * recover() finds what a dead process left. A scheduler calls it, for example
  * once a minute. It ends what was not sent, asks for evidence about the rest,
@@ -198,21 +199,17 @@ final readonly class InvocationExecutor
             throw $mistake;
         } catch (\Throwable $failure) {
             $next = ExecutionReason::Unavailable;
+            $this->report(reason: Disruption::CheckFailed, identity: $proposal->identity, tenantId: $gate?->approved->tenantId, failure: $failure);
         }
 
         if ($next instanceof Dispatch) {
             return $this->run(dispatch: $next, arguments: $proposal->arguments, effect: $effect);
         }
 
-        $result = $registered === null
+        return $registered === null
             // An earlier request can hold the key, and it may have ended well. So this answer has no state.
             ? new ExecutionResult(reason: $next, failure: $failure)
             : $this->refuse(proposed: $registered, reason: $next, failure: $failure);
-        if ($result->failure !== null) {
-            $this->report(reason: Disruption::CheckFailed, identity: $proposal->identity, tenantId: $gate?->approved->tenantId, failure: $result->failure);
-        }
-
-        return $result;
     }
 
     /**
@@ -279,7 +276,7 @@ final readonly class InvocationExecutor
         return new ExecutionResult(reason: ExecutionReason::Repeated, state: $holder?->state, stored: $holder !== null, reference: $holder?->reference);
     }
 
-    /** Stores the approval and claims the dispatch, or says why the effect must not run. */
+    /** Stores the approval, claims the dispatch and asks again, or says why the effect must not run. */
     private function dispatch(PreDispatchGate $gate, InvocationCheckpoint $proposed): Dispatch|ExecutionReason
     {
         $authorized = $gate->refusal() ?? $this->store->commit($proposed, InvocationState::Authorized) ?? ExecutionReason::TakenOver;
@@ -287,13 +284,13 @@ final readonly class InvocationExecutor
             return $authorized;
         }
 
-        // Asked again, because a permission can be withdrawn while the store writes.
-        $dispatch = $gate->refusal() ?? $this->store->claim($authorized) ?? ExecutionReason::TakenOver;
+        $dispatch = $this->store->claim($authorized) ?? ExecutionReason::TakenOver;
         if ($dispatch instanceof ExecutionReason) {
             return $dispatch;
         }
 
-        return $gate->mismatch() ?? (($this->now)() < $dispatch->deadline ? $dispatch : ExecutionReason::Expired);
+        // Asked again as the last thing before the effect, because a permission can be withdrawn while the store writes.
+        return $gate->refusal() ?? (($this->now)() < $dispatch->deadline ? $dispatch : ExecutionReason::Expired);
     }
 
     /**
@@ -307,16 +304,17 @@ final readonly class InvocationExecutor
     {
         $end = $reason === ExecutionReason::PolicyRefused ? InvocationState::Denied : InvocationState::CancelledLocal;
         $isStored = false;
+        $lost = null;
         try {
             for ($held = $proposed; $held !== null && !$isStored; $held = $held->after(InvocationState::Authorized) ?? $held->after(InvocationState::Running)) {
                 $isStored = $this->store->commit($held, $end) !== null;
             }
         } catch (\Throwable $lost) {
             $isStored = false;   // recovery ends the invocation
-            $failure ??= $lost;
+            $this->report(reason: Disruption::CheckFailed, identity: $proposed->identity, tenantId: $proposed->binding->tenantId, failure: $lost);
         }
 
-        return new ExecutionResult(reason: $reason, state: $end, stored: $isStored, failure: $failure);
+        return new ExecutionResult(reason: $reason, state: $end, stored: $isStored, failure: $failure ?? $lost);
     }
 
     /**
@@ -371,7 +369,8 @@ final readonly class InvocationExecutor
                 identity: $identity,
                 tenantId: $tenantId,
                 reason: $reason,
-                failureClass: $failure === null ? null : $failure::class,
+                // Not ::class, which holds the path of the file when the class has no name.
+                failureClass: $failure === null ? null : get_debug_type($failure),
             ));
         } catch (\Throwable) {
             // A listener that fails changes nothing: the caller still has to learn what happened.

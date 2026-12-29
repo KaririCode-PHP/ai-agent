@@ -32,9 +32,10 @@ use KaririCode\Database\Exception\QueryException;
  *
  * Preconditions: the tables of resources/database/agent.sql exist. The
  * connection goes to the primary server, because a replica can answer with an
- * older state. No transaction of the application is open on it. The clocks of
- * all workers agree: one that is ahead by more than the lease minus the time of
- * the effect takes over an invocation whose effect still runs.
+ * older state. No transaction of the application is open on it, and autocommit
+ * is on. The clocks of all workers agree: one that is ahead by more than the
+ * lease minus the time of the effect takes over an invocation whose effect
+ * still runs.
  *
  * Thread-safety: several workers use the same tables at the same time. One
  * object belongs to one process, like its connection.
@@ -70,6 +71,9 @@ use KaririCode\Database\Exception\QueryException;
  */
 final readonly class DatabaseCheckpoints implements CheckpointStore
 {
+    /** How often recovery looks again after a faster worker took what it saw. A replica that lags would show the same row for ever. */
+    private const int TRIES = 100;
+
     /** The name of this worker. It is random, so that two workers never share one. */
     private string $owner;
 
@@ -165,7 +169,6 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     #[\Override]
     public function commit(InvocationCheckpoint $held, InvocationState $next, ?string $reference = null): ?InvocationCheckpoint
     {
-        $this->refuseOpenTransaction();
         $isStep = $next !== InvocationState::Running && $held->state !== InvocationState::Unknown;
         $changed = $isStep ? $held->after($next, $reference) : null;
 
@@ -175,13 +178,13 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     #[\Override]
     public function claim(InvocationCheckpoint $authorized): ?Dispatch
     {
-        $this->refuseOpenTransaction();
         $running = $authorized->after(InvocationState::Running);
         // Read the clock before the write: the lease and the deadline then start together, also when the write is slow.
         $at = ($this->now)();
 
         return $running !== null && $this->replace(from: $authorized, to: $running, at: $at)
-            ? new Dispatch(running: $running, deadline: $at->modify("+{$this->limits->effectSeconds} seconds"))
+            // An interval counts seconds. modify() would add an hour when the clocks of the time zone go back meanwhile.
+            ? new Dispatch(running: $running, deadline: $at->add(new \DateInterval("PT{$this->limits->effectSeconds}S")))
             : null;
     }
 
@@ -190,12 +193,14 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     {
         $this->refuseOpenTransaction();
         $at = ($this->now)();
-        while (($left = $this->waiting($at)) !== null) {
+        $left = $this->waiting($at);
+        for ($try = 1; $left !== null && $try <= self::TRIES; ++$try) {
             $taken = $left->takenOver();
-            // When another worker was faster, the invocation does not wait any more, and the next one comes.
             if ($taken === null || $this->replace(from: $left, to: $taken, at: $at)) {
                 return $taken;
             }
+            // Another worker was faster. The invocation does not wait any more, and the next one comes.
+            $left = $this->waiting($at);
         }
 
         return null;
@@ -279,6 +284,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
      */
     private function replace(InvocationCheckpoint $from, InvocationCheckpoint $to, DateTimeImmutable $at): bool
     {
+        // Before every change, because with autocommit off the statement before this one has begun a transaction.
+        $this->refuseOpenTransaction();
         $keys = StoredCheckpoint::keys($from);
         $holds = $from->fence === $to->fence;
         $changes = $this->changes(from: $from, to: $to, at: $at);
@@ -314,9 +321,14 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         ];
     }
 
+    /**
+     * The connection counts only what was begun through it. The session knows the rest: a BEGIN that ran as a statement,
+     * a transaction of the PDO handle, and MySQL with autocommit off, where a statement begins one by itself.
+     */
     private function refuseOpenTransaction(): void
     {
-        if ($this->writer->isTransactionActive()) {
+        $session = $this->writer->nativeConnection();
+        if ($this->writer->isTransactionActive() || ($session instanceof \PDO && $session->inTransaction())) {
             throw OpenTransactionException::beforeAWrite();
         }
     }
@@ -342,6 +354,6 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
 
     private function leaseFrom(DateTimeImmutable $at, int $fence): int
     {
-        return StoredCheckpoint::micros($at->modify("+{$this->limits->leaseSecondsOf($fence)} seconds"));
+        return StoredCheckpoint::micros($at) + 1_000_000 * $this->limits->leaseSecondsOf($fence);
     }
 }

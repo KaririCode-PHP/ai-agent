@@ -39,9 +39,10 @@ final class StructureTest extends TestCase
         foreach (SourceTree::files('src') as $file => $code) {
             $allowed = [...self::REQUIRED, ...(str_starts_with($file, self::ADAPTER) ? ['KaririCode\Database\\'] : [])];
             foreach (self::names($code) as $name) {
+                // The adapter asks the handle of the session whether a transaction is open.
                 $isForeign = str_contains($name, '\\')
                     ? !array_any($allowed, static fn(string $package): bool => str_starts_with($name, $package))
-                    : str_starts_with($name, 'PDO');
+                    : str_starts_with($name, 'PDO') && !str_starts_with($file, self::ADAPTER);
                 if ($isForeign) {
                     $foreign[] = "{$file}: {$name}";
                 }

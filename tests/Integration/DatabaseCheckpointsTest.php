@@ -329,6 +329,16 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         self::assertNull($this->worker()->takeOver());
     }
 
+    /** Recovery could not write the next one, and would come back to this row for ever. */
+    #[Test]
+    public function theTableHoldsNoRevisionThatCannotGrow(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+
+        $this->expectException(QueryException::class);
+        $this->db->open()->executeStatement('UPDATE kc_ai_agent_checkpoint SET revision = 9223372036854775807');
+    }
+
     #[Test]
     #[Group('fail-closed')]
     public function aDamagedRowIsReportedOnceADayAndStopsNoOther(): void

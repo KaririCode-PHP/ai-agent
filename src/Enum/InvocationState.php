@@ -80,8 +80,8 @@ enum InvocationState: string
     {
         return \in_array($next, match ($this) {
             self::Proposed => [self::Authorized, self::Denied, self::CancelledLocal],
-            self::Authorized => [self::Running, self::Denied, self::CancelledLocal],
-            self::Running => [self::Succeeded, self::Failed, self::CancelledLocal, self::CancelledRemote, self::Unknown],
+            self::Authorized => [self::Running, self::CancelledLocal],
+            self::Running => [self::Succeeded, self::Failed, self::Denied, self::CancelledLocal, self::CancelledRemote, self::Unknown],
             self::Unknown => [self::Unknown, self::Succeeded, self::Failed],
             self::Succeeded, self::Failed, self::Denied, self::CancelledLocal, self::CancelledRemote => [],
         }, true);

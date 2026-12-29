@@ -72,6 +72,16 @@ final class InvocationProposalTest extends TestCase
         yield 'an array that contains itself' => [$loop];
     }
 
+    /** The store counts from 1970, and a date before it is most often one that nobody set. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function refusesAnExpiryThatTheStoreCannotCount(): void
+    {
+        self::assertNull(self::propose([], '1969-12-31T23:59:59.999999Z'));
+        self::assertNull(self::propose([], '0000-00-00 00:00:00 UTC'));
+        self::assertNotNull(self::propose([], '@0'));
+    }
+
     #[Test]
     public function acceptsTheDeepestArguments(): void
     {
@@ -90,13 +100,13 @@ final class InvocationProposalTest extends TestCase
     }
 
     /** @param array<string, mixed> $arguments */
-    private static function propose(array $arguments): ?InvocationProposal
+    private static function propose(array $arguments, string $expiresAt = '@1000'): ?InvocationProposal
     {
         $identity = InvocationIdentity::from(invocationId: 'inv-1', correlationId: 'question-7', idempotencyKey: 'invoice-42-42-42-42', attemptId: 'attempt-1');
         $target = InvocationTarget::from(action: 'invoice.pay', resource: 'invoice/42', tool: 'billing.pay_invoice');
         self::assertNotNull($identity);
         self::assertNotNull($target);
 
-        return InvocationProposal::from(identity: $identity, target: $target, arguments: $arguments, expiresAt: new DateTimeImmutable('@1000'));
+        return InvocationProposal::from(identity: $identity, target: $target, arguments: $arguments, expiresAt: new DateTimeImmutable($expiresAt));
     }
 }

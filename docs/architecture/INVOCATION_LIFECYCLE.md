@@ -27,10 +27,10 @@ stateDiagram-v2
     proposed --> denied
     proposed --> cancelled_local
     authorized --> running: claim
-    authorized --> denied
     authorized --> cancelled_local
     running --> succeeded
     running --> failed
+    running --> denied
     running --> cancelled_local
     running --> cancelled_remote
     running --> unknown
@@ -47,13 +47,13 @@ and each of its writes renews the lease.
 | From | To | Who | When |
 | --- | --- | --- | --- |
 | `proposed` | `authorized` | The holder | The policy allows it |
-| `proposed`, `authorized` | `denied` | The holder | The policy refuses it |
+| `proposed` | `denied` | The holder | The policy refuses it |
 | `proposed`, `authorized` | `cancelled_local` | The holder | The person, the tenant or the time does not fit any more, or a check failed |
 | `proposed`, `authorized` | `cancelled_local` | Another worker, after the lease | It was never claimed, and with this change it cannot be claimed |
 | `authorized` | `running` | The holder | It claims the dispatch. Only one claim can succeed |
 | `running` | `succeeded` | The holder | The effect says that it happened, also after its deadline |
 | `running` | `failed`, `cancelled_remote` | The holder | The effect says so before its deadline |
-| `running` | `cancelled_local` | The holder | It claimed the dispatch and then did not call the effect |
+| `running` | `denied`, `cancelled_local` | The holder | It claimed the dispatch and then did not call the effect: the policy refused it, or something else prevented it |
 | `running` | `unknown` | The holder | See [After the effect](#after-the-effect) |
 | `running` | `unknown` | Another worker, after the lease | It can know nothing else |
 | `unknown` | `unknown` | Another worker, after the lease | It takes its turn to ask for evidence |
@@ -68,18 +68,19 @@ Every other change is refused. A holder that lost its invocation can write nothi
 1. The request is stored under its key: `proposed`. Without an authenticated person of a tenant nothing is stored.
 2. The person, the tenant and the expiry are compared with the live context, and the policy is asked. Then the
    comparison is repeated, because the policy takes time: `authorized` or `denied`.
-3. All of step 2 is done again, because a permission can be withdrawn while the store writes.
-4. The dispatch is claimed: `running`. The claim gives the effect a deadline.
-5. The person, the tenant, the expiry and the deadline are compared once more, because the claim takes time too.
-6. The effect runs, with the arguments that were approved and with the deadline. No transaction is open.
-7. The end is recorded.
+3. The dispatch is claimed: `running`. The claim gives the effect a deadline.
+4. All of step 2 is done again, because a permission can be withdrawn while the store writes. The deadline is compared
+   too, because all of this takes time.
+5. The effect runs, with the arguments that were approved and with the deadline. No transaction is open.
+6. The end is recorded.
 
-A refusal in steps 2 to 5 ends the invocation in the same call: `denied` when the policy refuses, `cancelled_local` in
+A refusal in steps 2 to 4 ends the invocation in the same call: `denied` when the policy refuses, `cancelled_local` in
 every other case. A clock that goes back later cannot revive it. A policy, a clock or a store that fails refuses too.
-When the store cannot record the refusal, recovery ends the invocation.
+When the store cannot record the refusal, recovery ends the invocation. After the claim recovery cannot know that nothing
+was sent, so the invocation is `unknown` then.
 
 Two mistakes are exceptions and not answers, and nothing runs then: the record that holds the key is damaged, or the
-connection of the store has an open transaction. Somebody has to correct them first.
+connection of the store has an open transaction or autocommit off. Somebody has to correct them first.
 
 The person and the tenant come from the authenticated context alone: the subject of the identity and its claim
 `tenant_id`. Nothing that a model wrote can change them.
@@ -106,9 +107,9 @@ or the database failed. The answer says so. What happened then comes back as evi
 | --- | --- | --- |
 | Before step 1 ended | Nothing | Nothing. The request can come again under the same key |
 | After step 1 or 2 | `proposed` or `authorized` | `cancelled_local` |
-| After step 4, before the effect | `running` | `unknown`, and then what the evidence says |
-| During the effect, or before step 7 ended | `running` | `unknown`, and then what the evidence says |
-| After step 7 | The end | Nothing |
+| After step 3, before the effect | `running` | `unknown`, and then what the evidence says |
+| During the effect, or before step 6 ended | `running` | `unknown`, and then what the evidence says |
+| After step 6 | The end | Nothing |
 
 The third and the fourth row look the same in the store, so recovery never guesses and never runs the effect.
 

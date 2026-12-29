@@ -16,10 +16,13 @@ use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Tests\Support\CallbackAuthority;
 use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use KaririCode\AI\Agent\ValueObject\EffectOutcome;
 use KaririCode\AI\Agent\ValueObject\ExecutionResult;
 use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
+use KaririCode\Database\Contract\Connection;
+use KaririCode\Database\Core\Cache\CachedResult;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -236,6 +239,42 @@ final class RecoveryTest extends StoreTestCase
             $session->rollBack();
         }
         self::assertSame([], $authority->questions);
+    }
+
+    /** The look for an invocation begins a transaction there, and MySQL would show the same row in it for ever. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aSessionThatDoesNotCommitByItselfTakesNothingOver(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $session = $this->db->open();
+        $session->executeStatement(TestDatabase::transactionWithoutABegin($session));
+        $authority = self::paid();
+
+        try {
+            $this->executor($authority, $this->store($session))->recover(10);
+            self::fail('Nothing can be stored in a session that does not commit.');
+        } catch (OpenTransactionException) {
+            self::assertSame([], $authority->questions);
+        }
+    }
+
+    /** A replica that lags still shows what another worker took over on the primary server. */
+    #[Test]
+    public function aReadThatIsBehindDoesNotKeepRecoveryForEver(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $old = $this->db->open()->executeQuery('SELECT * FROM kc_ai_agent_checkpoint')->fetchAssociative();
+        self::assertIsArray($old);
+        self::assertNotNull($this->worker()->takeOver());
+        $primary = $this->db->open();
+        $behind = self::createStub(Connection::class);
+        $behind->method('executeQuery')->willReturnCallback(static fn(): CachedResult => new CachedResult([$old]));
+        $behind->method('executeStatement')->willReturnCallback($primary->executeStatement(...));
+
+        self::assertNull($this->store($behind)->takeOver());
     }
 
     #[Test]

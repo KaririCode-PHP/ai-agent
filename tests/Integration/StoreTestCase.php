@@ -56,7 +56,7 @@ abstract class StoreTestCase extends TestCase
         $this->reported[] = $event;
     }
 
-    /** @param ?class-string $failureClass */
+    /** @param ?string $failureClass its name, and for one without a name what PHP calls it */
     final protected function assertReported(Disruption $reason, ?string $failureClass = null, string $invocation = 'inv-1', ?string $tenant = 'acme'): void
     {
         $event = array_shift($this->reported);

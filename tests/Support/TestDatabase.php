@@ -58,6 +58,14 @@ final readonly class TestDatabase
         return $connection;
     }
 
+    /** The statement after which a session commits nothing by itself. Only MySQL and MariaDB have one without a BEGIN. */
+    public static function transactionWithoutABegin(Connection $session): string
+    {
+        $version = $session->platform->version;
+
+        return $version->isMySQL() || $version->isMariaDb() ? 'SET autocommit = 0' : 'BEGIN';
+    }
+
     /** Also removes the two files beside a SQLite database: a process that died could not do it. */
     public function remove(): void
     {

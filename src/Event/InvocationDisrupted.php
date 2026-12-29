@@ -17,7 +17,8 @@ use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
  *
  * - $tenantId is null when the failure came before the tenant was known.
  * - $failureClass is null when nothing threw an exception, for example when
- *   another worker took the invocation over.
+ *   another worker took the invocation over. A class without a name is there as
+ *   PHP calls it, for example RuntimeException@anonymous.
  *
  * Preconditions: none. The library creates it.
  *
@@ -55,7 +56,6 @@ use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
  */
 final readonly class InvocationDisrupted
 {
-    /** @param null|class-string<\Throwable> $failureClass */
     public function __construct(
         public InvocationIdentity $identity,
         public ?string $tenantId,

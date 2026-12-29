@@ -18,9 +18,9 @@ use KaririCode\Serializer\ValueObject\JsonObject;
  *
  * Preconditions: the arguments hold only what JSON holds without a change: at
  * most 512 levels of arrays and JsonObject, text in UTF-8, true, false, null,
- * and numbers that a double holds exactly. Other ones give null. A PHP array
- * that is a list is a JSON array, and so is an empty one: give a JsonObject
- * where a tool needs {}.
+ * and numbers that a double holds exactly. The expiry is not before 1970. Other
+ * ones give null. A PHP array that is a list is a JSON array, and so is an empty
+ * one: give a JsonObject where a tool needs {}.
  *
  * Thread-safety: immutable, so safe to share.
  *
@@ -72,6 +72,11 @@ final readonly class InvocationProposal
     /** @param array<string, mixed> $arguments */
     public static function from(InvocationIdentity $identity, InvocationTarget $target, array $arguments, DateTimeImmutable $expiresAt): ?self
     {
+        // The store counts from 1970. An earlier time is a value that nobody set, such as a zero date.
+        if ($expiresAt->getTimestamp() < 0) {
+            return null;
+        }
+
         try {
             $json = CanonicalJson::of(new JsonObject($arguments));
         } catch (UnencodableDataException) {

@@ -14,7 +14,8 @@ use KaririCode\Contract\Security\Identity;
  * before the effect, because a permission can be withdrawn in between. It sees
  * the arguments that the effect will get. With `kariricode/authorization` it is
  * one line: `$authorizer->can($person, $proposal->target->action,
- * $proposal->target->resource, $proposal->arguments)`.
+ * $proposal->target->resource, $proposal->arguments)`. A resource has the form
+ * `type#id` there, for example `invoice#42`; it refuses another form.
  *
  * Preconditions: the person comes from the authenticated context, and the
  * tenant is the claim tenant_id of that person. What a model wrote is in the

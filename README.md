@@ -53,8 +53,8 @@ call does this:
 
 1. **Store.** The request gets a row under its key. A request that came before gets its state, and nothing runs.
 2. **Decide.** The person, the tenant and the expiry are compared with the context, and your policy is asked. The
-   approval is stored, and then all of that is done again.
-3. **Claim.** One worker gets the right to run the effect, and a deadline.
+   approval is stored.
+3. **Claim.** One worker gets the right to run the effect, and a deadline. Then all of step 2 is done again.
 4. **Run.** Your closure gets the arguments that were approved. No transaction is open meanwhile.
 5. **Record.** The row says how it ended: it happened, it did not happen, or nobody knows.
 
@@ -333,8 +333,8 @@ Know these as well:
 - An effect that takes longer than its deadline cannot be stopped.
 - An invocation costs four writes, each committed by itself. A plain read does not need them: ask your policy with the
   person of the context, and read.
-- The store needs a connection to the primary server, without an open transaction. So your own rows and the invocation
-  never commit together. When the effect is only a row in your own database,
+- The store needs a connection to the primary server, with autocommit on and without an open transaction. So your own
+  rows and the invocation never commit together. When the effect is only a row in your own database,
   [`kariricode/idempotency`](https://github.com/KaririCode-PHP/idempotency) is the better choice.
 - The clocks of all workers have to agree. With the default limits, one that is more than 30 seconds ahead can take over
   an effect that still runs. It does not run it again, but the outcome is unknown then.
@@ -386,7 +386,7 @@ What prevents an effect is an answer. An exception means that somebody has to co
 | Code | Exception | Family | When |
 |---|---|---|---|
 | `AIA_5800` | `InvalidLimitException` | Configuration | A limit is out of its range, or the lease is not longer than the effect |
-| `AIA_5801` | `OpenTransactionException` | Configuration | The connection of the store is inside a transaction of your application |
+| `AIA_5801` | `OpenTransactionException` | Configuration | The connection of the store is inside a transaction of your application, or its autocommit is off |
 | `AIA_5802` | `CorruptRecordException` | Runtime | A row of an invocation was changed by hand or is damaged. A person has to look at it |
 
 `Configuration` is for you: the code or the set-up is wrong. With `Runtime` the data is not what it was. The families

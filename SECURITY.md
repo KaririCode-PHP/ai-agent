@@ -64,9 +64,9 @@ verified login ─► person and tenant in the context
                             │
                             │  1. store the request under its key         unique in the tenant
                             │  2. compare, and ask your policy            a no or a failure ends it here
-                            │  3. store the approval, and do 2 again
+                            │  3. store the approval
                             │  4. claim the dispatch                      one UPDATE, one winner
-                            │  5. compare once more
+                            │  5. do 2 again                              a no or a failure ends it here too
                             ▼
                        your effect ─► provider                            the approved arguments, and a deadline
                             │
@@ -79,7 +79,7 @@ scheduler ─► recover() ─► your authority ─► provider: did it happen?
 |---|---|---|---|
 | A model, or a text that it read, names another person or another tenant | Both come from the identity in the context and from nowhere else. No argument, no id and no key changes them | Put the right identity into the context, with the tenant in its claim `tenant_id`. Let your policy compare the resource with that tenant: the library does not know whose invoice 42 is | V8.3.1, V8.4.1 |
 | An agent does what the person behind it may not do | The agent has no rights of its own. Your policy gets the person and the whole proposal, and without its yes nothing is sent. A no ends the invocation for good | Decide with the resource and the arguments, and not only with the name of the action | V8.2.1, V8.2.2, V8.3.3 |
-| A right that is taken away while the request runs | The policy is asked again after the approval was stored. After the claim the person, the tenant and the time are compared once more | Let the policy read the rights of now. One that ends during the last write, the claim, is not seen any more | V8.3.2 |
+| A right that is taken away while the request runs | The policy is asked again after the last write, the claim. After its answer the person, the tenant and the time are compared once more, and then the effect starts | Let the policy read the rights of now. One that ends after that answer is not seen any more | V8.3.2 |
 | The arguments change after the approval | The library copies them, computes their digest itself, and gives the same copy to the policy and to the effect | Use the arguments that your effect receives, and no others | V15.4.2 |
 | One payment runs twice: two clicks, a queue that delivers again, two workers | The request is stored first, under a key that is unique in the tenant. The claim is one `UPDATE` that names what the worker saw, so one worker wins. Everybody else gets the state | [Choose the key](README.md#choose-the-key) from what may happen once. Give it to the provider too, if it accepts one | V2.3.4, V15.4.2 |
 | A process dies, or the provider or the database does not answer | The claim is stored before the effect starts. What was never sent ends as cancelled. Everything else is unknown until evidence ends it, and recovery never runs the effect | Call `recover()` from a scheduler, and write an authority that asks the provider | V2.3.3, V16.5.2 |
@@ -142,7 +142,7 @@ the last column above is here.
 | V2.3.4, V15.4.2 | One effect for one key, with the arguments that were approved | `ExecutionTest::oneOfManyProcessesPays`, `ExecutionTest::aRequestThatComesAgainGetsTheStateAndRunsNothing`, `ExecutionTest::theEffectGetsWhatWasApprovedWhateverChangesMeanwhile`, `InvocationProposalTest::nobodyChangesTheArgumentsThroughAReference`, `DatabaseCheckpointsTest::aDispatchIsClaimedOnce`, `RaceTest::oneWorkerStoresTheRequest`, `EvidenceTest::aReferenceProvesOneInvocationWheneverTheSecondWorkerComes` |
 | V8.2.1, V8.2.2, V8.3.3 | Your policy decides about the person, with the arguments | `ExecutionTest::thePolicyJudgesThePersonAndTheArgumentsTwice`, `ExecutionTest::aRefusalOfThePolicyIsFinal` |
 | V8.3.1 | The person and the tenant come from the context | `AuthorizationBindingTest::takesThePersonAndTheTenantFromTheIdentityAndTheRestFromTheProposal`, `ExecutionTest::withoutAPersonOfATenantNothingIsStored` |
-| V8.3.2 | A right that ends while the request runs | `ExecutionTest::aChangeAtAnyMomentBeforeTheEffectPreventsIt` |
+| V8.3.2 | A right that ends while the request runs | `ExecutionTest::aRightThatIsTakenAwayDuringTheClaimPreventsTheEffect`, `ExecutionTest::aChangeAtAnyMomentBeforeTheEffectPreventsIt` |
 | V8.4.1 | Nothing of one tenant reaches another one | `DatabaseCheckpointsTest::anotherTenantHasInvocationsOfItsOwn`, `ReplayTest::aTenantDoesNotUseUpTheIdsOfAnotherOne`, `EvidenceTest::evidenceEndsOneInvocationAndNoOther`, `EvidenceTest::anotherTenantCanHaveTheSameReference`, `ExecutionTest::aRequestThatWasDeniedKeepsItsKey`, `RetentionTest::oneTenantCanBeDeletedAlone` |
 | V16.2.5 | What a row and an event hold | `ExecutionTest::whatTheEffectGetsReturnsOrThrowsIsNeitherStoredNorReported` |
 | V16.3.4 | An event for each failure | `ExecutionTest::theAnswerHasTheFirstFailureAndEachOneIsReported`, `RecoveryTest::aFailureOfTheAuthorityStopsNoOtherInvocation`, `RecoveryTest::evidenceThatContradictsAnEndIsReportedAndChangesNothing` |

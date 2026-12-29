@@ -52,8 +52,8 @@ arguments. A policy that sees the digest alone could not judge an amount.
 
 | State | The worker that holds the invocation | Another worker, after the lease ended |
 | --- | --- | --- |
-| `proposed`, `authorized` | The next step, `denied` or `cancelled_local` | `cancelled_local`: nothing was sent, and now nothing can be |
-| `running` | How the effect ended, `cancelled_local` when it did not call the effect after all, or `unknown` | `unknown`, and nothing else |
+| `proposed`, `authorized` | The next step, `denied` when it was only proposed, or `cancelled_local` | `cancelled_local`: nothing was sent, and now nothing can be |
+| `running` | How the effect ended, `denied` or `cancelled_local` when it did not call the effect after all, or `unknown` | `unknown`, and nothing else |
 | `unknown` | Nothing | Nothing. Evidence ends it, whoever brings it |
 
 A worker that lost the invocation can write nothing any more, not even the truth. Its result comes back as evidence.
@@ -71,7 +71,9 @@ for a person. Between two of them the wait doubles, up to a day: a constant wait
 outage of the provider or ask it thousands of times. The fence counts the passes, because each worker that takes the
 invocation over raises it by one.
 
-A refusal just before the effect ends the invocation in the same call. A clock that goes back cannot revive it.
+A refusal just before the effect ends the invocation in the same call. A clock that goes back cannot revive it. The
+policy is asked for the second time after the claim, because the claim is a write that can wait for a lock: a permission
+that was withdrawn during it still prevents the effect. The time of that answer counts against the deadline.
 
 Each state keeps the time at which it was reached. A time is written once.
 

@@ -66,8 +66,8 @@ final readonly class StoredCheckpoint
      */
     public static function restore(array $row): InvocationCheckpoint
     {
-        $text = static fn(string $column): string => self::text($row[$column] ?? null) ?? throw self::damaged($row);
-        $number = static fn(string $column): int => self::number($row[$column] ?? null) ?? throw self::damaged($row);
+        $text = static fn(string $column): string => self::text($row[$column] ?? null) ?? throw CorruptRecordException::changedRow(...self::nameOf($row));
+        $number = static fn(string $column): int => self::number($row[$column] ?? null) ?? throw CorruptRecordException::changedRow(...self::nameOf($row));
 
         $identity = self::build(InvocationIdentity::class, [
             'invocationId' => $text('invocation_id'),
@@ -90,7 +90,7 @@ final readonly class StoredCheckpoint
         $state = InvocationState::tryFrom($text('phase'));
         // A lease and an end exclude each other. Recovery would come back to such a row again and again.
         if ($state === null || $state->isTerminal() === isset($row['lease_until'])) {
-            throw self::damaged($row);
+            throw CorruptRecordException::changedRow(...self::nameOf($row));
         }
 
         $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(
@@ -101,7 +101,7 @@ final readonly class StoredCheckpoint
         );
         foreach (self::keys($checkpoint) as $column => $expected) {
             if ($text($column) !== $expected) {
-                throw self::damaged($row);
+                throw CorruptRecordException::changedRow(...self::nameOf($row));
             }
         }
 
@@ -153,12 +153,18 @@ final readonly class StoredCheckpoint
         return \is_int($value) && $value >= 0 ? $value : null;
     }
 
-    /** @param array<string, mixed> $row */
-    private static function damaged(array $row): CorruptRecordException
+    /**
+     * What a person needs to find the row.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array{tenantKey: string, invocationKey: string}
+     */
+    private static function nameOf(array $row): array
     {
-        return CorruptRecordException::changedRow(
-            tenantKey: self::text($row['tenant_key'] ?? null) ?? '',
-            invocationKey: self::text($row['invocation_key'] ?? null) ?? '',
-        );
+        return [
+            'tenantKey' => self::text($row['tenant_key'] ?? null) ?? '',
+            'invocationKey' => self::text($row['invocation_key'] ?? null) ?? '',
+        ];
     }
 }

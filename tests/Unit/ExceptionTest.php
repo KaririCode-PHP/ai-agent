@@ -19,7 +19,7 @@ final class ExceptionTest extends TestCase
         self::assertSame('[AIA_5800] leaseSeconds is longer than effectSeconds and at most a day.', InvalidLimitException::leaseOutOfRange()->getMessage());
         self::assertSame('[AIA_5800] reconciliations is at least 1 and at most 100.', InvalidLimitException::reconciliationsOutOfRange()->getMessage());
         self::assertSame(
-            '[AIA_5801] The store of invocations commits each write by itself: end the open transaction of its connection first.',
+            '[AIA_5801] The store of invocations commits each write by itself: end the open transaction of its connection first, and leave autocommit on.',
             OpenTransactionException::beforeAWrite()->getMessage(),
         );
         self::assertSame(

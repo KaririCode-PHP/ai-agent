@@ -21,11 +21,13 @@ use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\Tests\Support\Provider;
 use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
+use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use KaririCode\AI\Agent\ValueObject\EffectOutcome;
 use KaririCode\AI\Agent\ValueObject\ExecutionResult;
 use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
+use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -71,6 +73,22 @@ final class ExecutionTest extends StoreTestCase
         });
 
         self::assertSame([InvocationState::Running, 120], $seen);
+    }
+
+    /** The clock of Berlin shows ten seconds before three, and then it goes back to two. */
+    #[Test]
+    public function aNightWithAnHourMoreMakesNoDeadlineAndNoLeaseLonger(): void
+    {
+        $at = 1_792_889_990;
+        $this->clock = static fn(): DateTimeImmutable => (new DateTimeImmutable("@{$at}"))->setTimezone(new \DateTimeZone('Europe/Berlin'));
+        $seen = [];
+        $this->execute(new Proposal(expiresAt: $at + 300), function (array $arguments, DateTimeImmutable $deadline) use (&$seen): EffectOutcome {
+            $seen = [$deadline->getTimestamp(), $this->db->open()->executeQuery('SELECT lease_until FROM kc_ai_agent_checkpoint')->fetchOne()];
+
+            return EffectOutcome::unknown();
+        });
+
+        self::assertEquals([$at + 20, ($at + 30) * 1_000_000], $seen);
     }
 
     #[Test]
@@ -144,8 +162,8 @@ final class ExecutionTest extends StoreTestCase
             ['after the request was stored', 1, 0],
             ['while the policy decides', 0, 1],
             ['after the approval was stored', 2, 0],
-            ['while the policy decides again', 0, 2],
             ['after the claim', 3, 0],
+            ['while the policy decides again', 0, 2],
         ];
     }
 
@@ -163,6 +181,22 @@ final class ExecutionTest extends StoreTestCase
         }
         self::assertCount(1, $this->payments);
         self::assertSame(InvocationState::CancelledLocal, $this->state('inv-120'));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aRightThatIsTakenAwayDuringTheClaimPreventsTheEffect(): void
+    {
+        $isAllowed = true;
+        $this->policy = new CallbackPolicy(static function () use (&$isAllowed): bool {
+            return $isAllowed;
+        });
+        $result = $this->execute(worker: $this->worker(new AfterStatement(3, static function () use (&$isAllowed): void {
+            $isAllowed = false;
+        })));
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::PolicyRefused, state: InvocationState::Denied, stored: true), $result);
+        self::assertSame([InvocationState::Denied, []], [$this->state('inv-1'), $this->payments]);
     }
 
     #[Test]
@@ -237,6 +271,7 @@ final class ExecutionTest extends StoreTestCase
         $this->clock = self::failing($works, $read, \PHP_INT_MAX);
         self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, failure: new \RuntimeException('The clock is not there.')), $this->execute(Proposal::number(2)));
         $this->assertReported(Disruption::CheckFailed, \RuntimeException::class, 'inv-2');
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class, 'inv-2');   // the refusal is not stored
         self::assertSame([$reached, []], [$this->state('inv-2'), $this->payments]);
     }
 
@@ -246,11 +281,10 @@ final class ExecutionTest extends StoreTestCase
         yield 'before the policy decides' => [2, InvocationState::Proposed];
         yield 'after the policy decided' => [3, InvocationState::Proposed];
         yield 'when the approval is stored' => [4, InvocationState::Proposed];
-        yield 'before the policy decides again' => [5, InvocationState::Authorized];
-        yield 'after the policy decided again' => [6, InvocationState::Authorized];
-        yield 'when the dispatch is claimed' => [7, InvocationState::Authorized];
-        yield 'when the expiry is compared for the last time' => [8, InvocationState::Running];
-        yield 'when the deadline is compared' => [9, InvocationState::Running];
+        yield 'when the dispatch is claimed' => [5, InvocationState::Authorized];
+        yield 'before the policy decides again' => [6, InvocationState::Running];
+        yield 'after the policy decided again' => [7, InvocationState::Running];
+        yield 'when the deadline is compared' => [8, InvocationState::Running];
     }
 
     /**
@@ -316,6 +350,9 @@ final class ExecutionTest extends StoreTestCase
             self::assertInstanceOf(QueryException::class, $result->failure);
             self::assertSame($left, $this->state("inv-{$statement}"));
             $this->assertReported(Disruption::CheckFailed, QueryException::class, "inv-{$statement}");
+            if ($state !== null) {
+                $this->assertReported(Disruption::CheckFailed, QueryException::class, "inv-{$statement}");   // the refusal is not stored
+            }
         }
         self::assertSame([], $this->payments);
     }
@@ -325,16 +362,24 @@ final class ExecutionTest extends StoreTestCase
         throw new \RuntimeException('The connection is gone.');
     }
 
-    /** Recovery ends what this worker held for too long, before or after the approval. */
+    /** Recovery ends what this worker held for too long. After the claim it cannot know that nothing ran. */
     #[Test]
     #[Group('fail-closed')]
-    #[DataProvider('questions')]
-    public function aWorkerThatWasTooSlowRunsNothing(int $question): void
+    #[DataProvider('delays')]
+    public function aWorkerThatWasTooSlowRunsNothing(int $statement, int $question, ExecutionReason $reason, InvocationState $stored): void
     {
-        $result = $this->executeWhile(proposal: new Proposal(), statement: 0, question: $question, happens: $this->takeOver(...));
+        $result = $this->executeWhile(proposal: new Proposal(), statement: $statement, question: $question, happens: $this->takeOver(...));
 
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::TakenOver, state: InvocationState::CancelledLocal), $result);
-        self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+        self::assertEquals(new ExecutionResult(reason: $reason, state: InvocationState::CancelledLocal), $result);
+        self::assertSame([$stored, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    /** @return iterable<string, array{int, int, ExecutionReason, InvocationState}> */
+    public static function delays(): iterable
+    {
+        yield 'while the policy decides' => [0, 1, ExecutionReason::TakenOver, InvocationState::CancelledLocal];
+        yield 'after the approval was stored' => [2, 0, ExecutionReason::TakenOver, InvocationState::CancelledLocal];
+        yield 'while the policy decides again' => [0, 2, ExecutionReason::Expired, InvocationState::Unknown];
     }
 
     private function takeOver(): void
@@ -458,11 +503,20 @@ final class ExecutionTest extends StoreTestCase
     #[Group('fail-closed')]
     public function theAnswerKeepsTheReasonOfTheRefusalWhenTheStoreFailsAfterIt(): void
     {
-        $this->policy = new CallbackPolicy(static fn(): never => throw new \RuntimeException('The policy server is down.'));
+        $this->policy = new CallbackPolicy(static fn(): never => throw new \LogicException('The policy has a mistake.'));
         $result = $this->execute(worker: $this->worker(new AfterStatement(2, self::connectionLost(...))));
 
-        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, InvocationState::CancelledLocal, failure: new \RuntimeException('The policy server is down.')), $result);
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, InvocationState::CancelledLocal, failure: new \LogicException('The policy has a mistake.')), $result);
+        $this->assertReported(Disruption::CheckFailed, \LogicException::class);
         $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
+    }
+
+    #[Test]
+    public function anEventDoesNotSayWhereAFileIs(): void
+    {
+        $this->execute(effect: static fn(): never => throw new class ('The provider is down.') extends \RuntimeException {});
+
+        $this->assertReported(Disruption::EffectFailed, 'RuntimeException@anonymous');
     }
 
     #[Test]
@@ -636,6 +690,31 @@ final class ExecutionTest extends StoreTestCase
     {
         yield 'that was open before' => [false, null];
         yield 'that the policy left open' => [true, InvocationState::Proposed];
+    }
+
+    /** Whoever rolls such a transaction back would undo the claim too, and the same request would run the effect again. */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('foreignTransactions')]
+    public function aTransactionThatTheConnectionDidNotBeginIsAMistakeToo(Closure $begin): void
+    {
+        $session = $this->db->open();
+        $begin($session);
+
+        try {
+            $this->execute(worker: $this->store($session));
+            self::fail('Nothing can be stored inside a transaction of the application.');
+        } catch (OpenTransactionException) {
+            self::assertSame([], $this->payments);
+        }
+    }
+
+    /** @return iterable<string, array{Closure(Connection): mixed}> */
+    public static function foreignTransactions(): iterable
+    {
+        yield 'a statement' => [static fn(Connection $session): int => $session->executeStatement('BEGIN')];
+        yield 'the PDO handle' => [static fn(Connection $session): bool => $session->nativeConnection() instanceof \PDO && $session->nativeConnection()->beginTransaction()];
+        yield 'a session that does not commit by itself' => [static fn(Connection $session): int => $session->executeStatement(TestDatabase::transactionWithoutABegin($session))];
     }
 
     #[Test]

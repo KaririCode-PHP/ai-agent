@@ -48,6 +48,7 @@ another library. Three requirements of this specification are not part of 0.1.0,
 | Resource | 1 to 512 characters |
 | Idempotency key | 16 to 255 of the characters `A-Z a-z 0-9 . _ ~ -`, the form that `kariricode/mcp` asks for too |
 | Arguments | What JSON holds without a change, up to 512 levels: objects, lists, text, `true`, `false`, `null`, and numbers that a double holds exactly |
+| Expiry | Not before 1970 |
 | Reference: evidence, or an id that the effect returned | 1 to 255 characters |
 
 A text is valid UTF-8, and outside the arguments it has no control characters: one database cuts a text at a NUL, and

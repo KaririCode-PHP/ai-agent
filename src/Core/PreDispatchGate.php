@@ -66,7 +66,7 @@ final readonly class PreDispatchGate
      *
      * @phpstan-impure
      */
-    public function mismatch(): ?ExecutionReason
+    private function mismatch(): ?ExecutionReason
     {
         $person = $this->context->find(Identity::class);
 

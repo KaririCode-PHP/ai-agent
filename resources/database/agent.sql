@@ -29,7 +29,7 @@ CREATE TABLE kc_ai_agent_checkpoint (
     arguments_digest CHAR(64) NOT NULL,
     expires_at BIGINT NOT NULL,
     phase VARCHAR(24) NOT NULL,
-    revision BIGINT NOT NULL CHECK (revision >= 0),
+    revision BIGINT NOT NULL CHECK (revision >= 0 AND revision < 9223372036854775807),
     fence BIGINT NOT NULL CHECK (fence > 0),
     reference VARCHAR(255),
     reference_key CHAR(64),
