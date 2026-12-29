@@ -22,7 +22,7 @@ final readonly class InvocationIdentity
     ): ?self {
         if (!InvocationText::isBounded($invocationId, 128)
             || !InvocationText::isBounded($correlationId, 128)
-            || !InvocationText::isBounded($idempotencyKey, 255)
+            || !InvocationText::isKey($idempotencyKey)
             || !InvocationText::isBounded($attemptId, 128)
         ) {
             return null;

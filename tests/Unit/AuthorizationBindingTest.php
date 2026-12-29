@@ -86,6 +86,8 @@ final class AuthorizationBindingTest extends TestCase
         yield 'numeric tenant' => [new SyntheticIdentity('actor_synthetic_001', 1)];
         yield 'invalid actor encoding' => [new SyntheticIdentity("\xFF", 'tenant_alpha')];
         yield 'invalid tenant encoding' => [new SyntheticIdentity('actor_synthetic_001', "\xFF")];
+        yield 'actor with a line break' => [new SyntheticIdentity("actor\nadmin", 'tenant_alpha')];
+        yield 'tenant with a NUL' => [new SyntheticIdentity('actor_synthetic_001', "tenant_alpha\0")];
         yield 'oversized actor' => [new SyntheticIdentity(str_repeat('a', 129), 'tenant_alpha')];
         yield 'oversized tenant' => [new SyntheticIdentity('actor_synthetic_001', str_repeat('a', 129))];
     }

@@ -37,6 +37,18 @@ another library. Three requirements of this specification are not part of 0.1.0,
 - **KC-AI-011-R10** Evidence MUST belong to the tenant and to the invocation that it ends. The arguments of a tool and
   other external content MUST NOT change the identity, the tenant or the scope.
 
+## Form of the values
+
+| Value | Form |
+| --- | --- |
+| Invocation id, correlation id, attempt id, person, tenant, action, tool | 1 to 128 characters |
+| Resource | 1 to 512 characters |
+| Idempotency key | 16 to 255 of the characters `A-Z a-z 0-9 . _ ~ -`, the form that `kariricode/mcp` asks for too |
+| Reference of evidence | 1 to 255 characters |
+
+A text is valid UTF-8 without control characters: one database cuts a text at a NUL, and another one keeps it whole. A
+value of another form MUST be refused before anything is stored.
+
 ## What can go wrong
 
 An effect that runs twice; a process that dies after the effect and before its record; a worker that comes back after
@@ -54,7 +66,7 @@ Each requirement of 0.1.0 has a test. [`traceability.csv`](../../tests/traceabil
 | --- | --- | --- |
 | KC-AI-011-R01 | KC-AI-011-T01 | Every other change is refused, final states stay, and the reconciliations end |
 | KC-AI-011-R02 | KC-AI-011-T02 | A changed argument does not reach the effect |
-| KC-AI-011-R03 | KC-AI-011-T03 | A process that is killed at any step leaves a record that another process ends correctly |
+| KC-AI-011-R03 | KC-AI-011-T03 | A process that is killed at any step leaves a record that another process ends correctly. A value of another form is refused |
 | KC-AI-011-R04 | None | Not in 0.1.0 |
 | KC-AI-011-R05 | KC-AI-011-T05 | Recovery never runs the effect, and contradicting evidence is kept |
 | KC-AI-011-R06 | KC-AI-011-T06 | Another person, tenant, target or argument, an expiry, a refusal or a failure prevents the effect |

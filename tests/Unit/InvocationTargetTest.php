@@ -33,6 +33,9 @@ final class InvocationTargetTest extends TestCase
         yield 'tool oversized' => ['action', 'resource', str_repeat('a', 129), self::DIGEST];
         yield 'invalid Unicode' => ["\xFF", 'resource', 'tool', self::DIGEST];
         yield 'very long Unicode' => [str_repeat('😀', 129), 'resource', 'tool', self::DIGEST];
+        yield 'action with a line break' => ["pay\nrefund", 'resource', 'tool', self::DIGEST];
+        yield 'resource with a NUL' => ['action', "invoice/42\0", 'tool', self::DIGEST];
+        yield 'tool with an escape character' => ['action', 'resource', "tool\x1B[2J", self::DIGEST];
         yield 'short digest' => ['action', 'resource', 'tool', str_repeat('a', 63)];
         yield 'long digest' => ['action', 'resource', 'tool', str_repeat('a', 65)];
         yield 'uppercase digest' => ['action', 'resource', 'tool', strtoupper(self::DIGEST)];
