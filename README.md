@@ -41,8 +41,8 @@ proposal and answers four questions:
 - **Did it happen?** After a crash nobody can know, so the invocation is `unknown` until evidence ends it.
 - **Was it asked before?** One idempotency key belongs to one request.
 
-[Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md) shows the states and who may change them. The class
-that runs the whole sequence in one call is planned for 0.1.0 and does not exist yet.
+One call of `InvocationExecutor::execute()` answers them and runs the effect.
+[Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md) shows the states and who may change them.
 
 ## Requirements
 
@@ -120,7 +120,7 @@ or production credentials.
 
 ## Limits
 
-- No class runs an effect yet, and none finds what a dead worker left. Both are planned for 0.1.0.
+- No class finds what a dead worker left yet. That is planned for 0.1.0.
 - An approval, a budget and a message format for other systems are not in 0.1.0. See
   [KC-AI-011](docs/spec/KC-AI-011.md), requirements R04, R08 and R09.
 - A record that a worker read does not allow it to run the effect. Only the claim of the dispatch does.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
+use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
@@ -12,6 +13,7 @@ use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+use KaririCode\Database\Contract\Connection;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 
@@ -21,10 +23,14 @@ abstract class StoreTestCase extends TestCase
     protected int $now = 100;
     protected TestDatabase $db;
 
+    /** @var Closure(): DateTimeImmutable the clock of every worker, which shows $now until a test replaces it */
+    protected Closure $clock;
+
     #[\Override]
     protected function setUp(): void
     {
         $this->db = TestDatabase::create();
+        $this->clock = fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now);
     }
 
     #[\Override]
@@ -36,10 +42,15 @@ abstract class StoreTestCase extends TestCase
     /** A worker of its own, with a session of its own. */
     final protected function worker(?EventDispatcherInterface $listener = null): DatabaseCheckpoints
     {
+        return $this->store($this->db->open($listener));
+    }
+
+    final protected function store(Connection $session): DatabaseCheckpoints
+    {
         return new DatabaseCheckpoints(
-            writer: $this->db->open($listener),
+            writer: $session,
             limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30),
-            now: fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now),
+            now: fn(): DateTimeImmutable => ($this->clock)(),
         );
     }
 

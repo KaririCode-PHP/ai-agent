@@ -45,8 +45,8 @@ run the effect. There is no separate intent.
 ### What runs
 
 What runs is what was approved. The library copies the arguments, computes their digest itself, and hands the copy to
-the policy and to the effect. A digest that the application passes beside the arguments could be that of other arguments.
-A policy that sees the digest alone could not judge an amount.
+the policy and to the effect. A digest that the application passes beside the arguments could be that of other
+arguments. A policy that sees the digest alone could not judge an amount.
 
 ### Who may say what
 

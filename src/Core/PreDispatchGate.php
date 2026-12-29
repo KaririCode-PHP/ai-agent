@@ -7,65 +7,85 @@ namespace KaririCode\AI\Agent\Core;
 use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
-use KaririCode\AI\Agent\Contract\CheckpointStore;
-use KaririCode\AI\Agent\Enum\PreDispatchDecision;
+use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
-use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationProposal;
+use KaririCode\Contract\Context\ContextStorage;
+use KaririCode\Contract\Security\Identity;
 
 /**
- * Decides immediately before an effect whether it may run.
+ * Says whether the effect of one call may run now.
  *
- * 1. The live person, tenant, target, arguments and the clock have to fit what was approved.
- * 2. The policy is asked again: a permission can be withdrawn after the approval.
- * 3. The first comparison is repeated, because the policy takes time.
- * 4. The store claims the dispatch. Only one claim succeeds.
- * 5. The deadline and the comparison are checked once more, because the claim takes time too. A refusal here keeps the claim.
- *
- * A failure in any step refuses the effect.
+ * It remembers who asked and compares that with the live context each time.
+ * What fails here is an exception, and the executor makes a refusal of it.
  *
  * @internal
  */
 final readonly class PreDispatchGate
 {
-    /** @param Closure(): DateTimeImmutable $now */
-    public function __construct(
+    private function __construct(
+        public AuthorizationBinding $approved,
+        private ContextStorage $context,
+        private InvocationProposal $proposal,
         private AuthorizationPolicy $policy,
-        private CheckpointStore $store,
         private Closure $now,
     ) {}
 
-    /** @phpstan-impure */
-    public function authorize(InvocationCheckpoint $authorized, InvocationRecheck $recheck): PreDispatchDecision
+    /**
+     * The gate for the person of the context; null when nobody of a tenant is there.
+     *
+     * @param Closure(): DateTimeImmutable $now
+     */
+    public static function open(ContextStorage $context, InvocationProposal $proposal, AuthorizationPolicy $policy, Closure $now): ?self
     {
-        try {
-            return $this->refusal($authorized->binding, $recheck) ?? $this->dispatch($authorized, $recheck);
-        } catch (\Throwable) {
-            return PreDispatchDecision::AuthorityUnavailable;
-        }
+        $person = $context->find(Identity::class);
+        $binding = $person === null ? null : AuthorizationBinding::of($person, $proposal);
+
+        return $binding === null ? null : new self(approved: $binding, context: $context, proposal: $proposal, policy: $policy, now: $now);
     }
 
-    private function refusal(AuthorizationBinding $binding, InvocationRecheck $recheck): ?PreDispatchDecision
+    /**
+     * Why the effect must not run; null when it may. The comparison comes twice, because the policy takes time.
+     *
+     * @phpstan-impure
+     */
+    public function refusal(): ?ExecutionReason
     {
-        if (!$recheck->matches($binding)) {
-            return PreDispatchDecision::BindingMismatch;
-        }
-
-        if (!$this->policy->allows($binding, ($this->now)())) {
-            return PreDispatchDecision::PolicyDenied;
-        }
-
-        return $recheck->matches($binding) ? null : PreDispatchDecision::BindingMismatch;
-    }
-
-    private function dispatch(InvocationCheckpoint $authorized, InvocationRecheck $recheck): PreDispatchDecision
-    {
-        $dispatch = $this->store->claim($authorized);
+        $person = $this->context->find(Identity::class);
 
         return match (true) {
-            $dispatch === null => PreDispatchDecision::NotClaimed,
-            ($this->now)() >= $dispatch->deadline => PreDispatchDecision::DeadlinePassed,
-            !$recheck->matches($authorized->binding) => PreDispatchDecision::BindingMismatch,
-            default => PreDispatchDecision::Authorized,
+            $person === null || !$this->isApproved($person) => ExecutionReason::ContextChanged,
+            $this->isOver() => ExecutionReason::Expired,
+            !$this->policy->allows($person, $this->proposal) => ExecutionReason::PolicyRefused,
+            default => $this->mismatch(),
         };
+    }
+
+    /**
+     * Why the request does not fit the context and the clock any more; null when it does.
+     *
+     * @phpstan-impure
+     */
+    public function mismatch(): ?ExecutionReason
+    {
+        $person = $this->context->find(Identity::class);
+
+        return match (true) {
+            $person === null || !$this->isApproved($person) => ExecutionReason::ContextChanged,
+            $this->isOver() => ExecutionReason::Expired,
+            default => null,
+        };
+    }
+
+    private function isApproved(Identity $person): bool
+    {
+        $live = AuthorizationBinding::of($person, $this->proposal);
+
+        return $live !== null && $this->approved->sameRequest($live);
+    }
+
+    private function isOver(): bool
+    {
+        return ($this->now)() >= $this->proposal->expiresAt;
     }
 }

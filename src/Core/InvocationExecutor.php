@@ -1,0 +1,270 @@
+<?php
+
+declare(strict_types=1);
+
+namespace KaririCode\AI\Agent\Core;
+
+use Closure;
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+use KaririCode\AI\Agent\Contract\CheckpointStore;
+use KaririCode\AI\Agent\Enum\ExecutionReason;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
+use KaririCode\AI\Agent\Exception\OpenTransactionException;
+use KaririCode\AI\Agent\ValueObject\Dispatch;
+use KaririCode\AI\Agent\ValueObject\EffectOutcome;
+use KaririCode\AI\Agent\ValueObject\ExecutionResult;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationProposal;
+use KaririCode\Contract\Context\ContextStorage;
+
+/**
+ * Runs an effect that a model proposed, at most once, and records how it ended.
+ *
+ * One call stores the request, asks the policy, claims the dispatch, runs the
+ * effect with the arguments that were approved, and stores the end. The same
+ * request under the same key never runs the effect again: its caller gets the
+ * state. Something that prevents the effect is an answer and not an exception.
+ *
+ * The effect is a closure that calls the provider. It gets the arguments of the
+ * proposal and a deadline. Give the provider a timeout that ends before the
+ * deadline, and the idempotency key if it accepts one. The library cannot stop
+ * an effect that takes longer.
+ *
+ * Preconditions: the application has authenticated the person and has stored
+ * the identity in the context. The application chooses the idempotency key, one
+ * for each thing that may happen once, such as the payment of invoice 42; not a
+ * model, and not a new one for each click.
+ *
+ * Thread-safety: as safe as its store, its policy and its clock. One store is
+ * one worker, so each process builds its own.
+ *
+ * Side effects: writes to the store and runs the effect. No transaction is open
+ * while the policy decides and while the effect runs.
+ *
+ * Example:
+ *
+ * ```php
+ * use Composer\InstalledVersions;
+ * use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+ * use KaririCode\AI\Agent\Core\InvocationExecutor;
+ * use KaririCode\AI\Agent\Enum\ExecutionReason;
+ * use KaririCode\AI\Agent\Enum\InvocationState;
+ * use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+ * use KaririCode\AI\Agent\ValueObject\EffectOutcome;
+ * use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+ * use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+ * use KaririCode\AI\Agent\ValueObject\InvocationProposal;
+ * use KaririCode\AI\Agent\ValueObject\InvocationTarget;
+ * use KaririCode\Contract\Context\ContextStorage;
+ * use KaririCode\Contract\Security\Identity;
+ * use KaririCode\Database\Core\Connection\ConnectionFactory;
+ * use KaririCode\Database\ValueObject\ConnectionParams;
+ *
+ * $ana = new class implements Identity {
+ *     public string $subject = 'ana';
+ *     public array $roles = ['accountant'], $scopes = [], $claims = ['tenant_id' => 'acme'];
+ *     public function hasRole(string $role): bool { return in_array($role, $this->roles, true); }
+ *     public function hasScope(string $scope): bool { return false; }
+ *     public function hasAnyRole(string ...$roles): bool { return false; }
+ *     public function hasAllScopes(string ...$scopes): bool { return false; }
+ *     public function claim(string $key, mixed $default = null): mixed
+ *     {
+ *         return $this->claims[$key] ?? $default;
+ *     }
+ *     public function isAnonymous(): bool { return false; }
+ * };
+ * $context = new class implements ContextStorage {       // the runtime of the application has one
+ *     private array $values = [];
+ *     public function store(string $type, object $value): void { $this->values[$type] = $value; }
+ *     public function find(string $type): ?object { return $this->values[$type] ?? null; }
+ *     public function clear(): void { $this->values = []; }
+ * };
+ * $context->store(Identity::class, $ana);
+ * $accountants = new class implements AuthorizationPolicy {
+ *     public function allows(Identity $person, InvocationProposal $proposal): bool
+ *     {
+ *         return $person->hasRole('accountant') && $proposal->target->action === 'invoice.pay';
+ *     }
+ * };
+ *
+ * $db = (new ConnectionFactory())->createConnection(new ConnectionParams(driver: 'pdo_sqlite'));
+ * $tables = InstalledVersions::getInstallPath('kariricode/ai-agent') . '/resources/database/agent.sql';
+ * $db->executeStatement((string) file_get_contents($tables));
+ * $now = static fn () => new DateTimeImmutable();
+ * $executor = new InvocationExecutor(new DatabaseCheckpoints($db, new InvocationLimits(), $now), $accountants, $now);
+ *
+ * $proposal = InvocationProposal::from(
+ *     identity: InvocationIdentity::from(
+ *         invocationId: 'inv-1',
+ *         correlationId: 'question-7',
+ *         idempotencyKey: 'invoice-42-42-42-42',
+ *         attemptId: 'attempt-1',
+ *     ),
+ *     target: InvocationTarget::from(action: 'invoice.pay', resource: 'invoice/42', tool: 'billing.pay_invoice'),
+ *     arguments: ['invoice' => '42'],
+ *     expiresAt: new DateTimeImmutable('+5 minutes'),
+ * );
+ * $pay = static fn (array $arguments, DateTimeImmutable $deadline): EffectOutcome
+ *     => EffectOutcome::succeeded("Invoice {$arguments['invoice']} is paid.", 'receipt-981');
+ *
+ * $first = $executor->execute($context, $proposal, $pay);
+ * assert($first->reason === ExecutionReason::EffectRan && $first->state === InvocationState::Succeeded);
+ * assert($first->result === 'Invoice 42 is paid.' && $first->stored);
+ *
+ * // the person pressed the button twice
+ * $second = $executor->execute($context, $proposal, $pay);
+ * assert($second->reason === ExecutionReason::Repeated && $second->state === InvocationState::Succeeded);
+ * assert($second->result === null && $second->reference === 'receipt-981');
+ * ```
+ *
+ * References: KC-AI-011-R01, R02, R06, R07; ADR-002; INVOCATION_LIFECYCLE.md.
+ *
+ * @experimental
+ */
+final readonly class InvocationExecutor
+{
+    /** @param Closure(): DateTimeImmutable $now */
+    public function __construct(
+        private CheckpointStore $store,
+        private AuthorizationPolicy $policy,
+        private Closure $now,
+    ) {}
+
+    /**
+     * Runs the effect, unless something prevents it.
+     *
+     * @param Closure(array<string, mixed>, DateTimeImmutable): EffectOutcome $effect gets the arguments of the proposal and its deadline
+     *
+     * @phpstan-impure
+     *
+     * @throws CorruptRecordException   the record that holds the key is damaged, and nothing ran
+     * @throws OpenTransactionException the connection of the store has an open transaction, and nothing ran
+     */
+    public function execute(ContextStorage $context, InvocationProposal $proposal, Closure $effect): ExecutionResult
+    {
+        $registered = null;
+        try {
+            $gate = PreDispatchGate::open(context: $context, proposal: $proposal, policy: $this->policy, now: $this->now);
+            if ($gate === null) {
+                return new ExecutionResult(ExecutionReason::Unauthenticated);
+            }
+
+            $proposed = InvocationCheckpoint::proposed($proposal->identity, $gate->approved);
+            $earlier = $this->register($proposed);
+            if ($earlier !== null) {
+                return $earlier;
+            }
+
+            $registered = $proposed;
+            $next = $this->dispatch($gate, $registered);
+        } catch (CorruptRecordException|OpenTransactionException $mistake) {
+            throw $mistake;
+        } catch (\Throwable) {
+            $next = ExecutionReason::Unavailable;
+        }
+
+        return match (true) {
+            $next instanceof Dispatch => $this->run(dispatch: $next, arguments: $proposal->arguments, effect: $effect),
+            // An earlier request can hold the key, and it may have ended well. So this answer has no state.
+            $registered === null => new ExecutionResult($next),
+            default => $this->refuse($registered, $next),
+        };
+    }
+
+    /** Stores the request. When its key or an id is taken, the answer says by what. */
+    private function register(InvocationCheckpoint $proposed): ?ExecutionResult
+    {
+        $outcome = $this->store->register($proposed);
+        if ($outcome === PersistenceOutcome::Inserted) {
+            return null;
+        }
+
+        if ($outcome !== PersistenceOutcome::Replayed) {
+            return new ExecutionResult(ExecutionReason::Conflict);
+        }
+
+        $holder = $this->store->holder($proposed);
+
+        return new ExecutionResult(reason: ExecutionReason::Repeated, state: $holder?->state, stored: $holder !== null, reference: $holder?->reference);
+    }
+
+    /** Stores the approval and claims the dispatch, or says why the effect must not run. */
+    private function dispatch(PreDispatchGate $gate, InvocationCheckpoint $proposed): Dispatch|ExecutionReason
+    {
+        $authorized = $gate->refusal() ?? $this->store->commit($proposed, InvocationState::Authorized) ?? ExecutionReason::TakenOver;
+        if ($authorized instanceof ExecutionReason) {
+            return $authorized;
+        }
+
+        // Asked again, because a permission can be withdrawn while the store writes.
+        $dispatch = $gate->refusal() ?? $this->store->claim($authorized) ?? ExecutionReason::TakenOver;
+        if ($dispatch instanceof ExecutionReason) {
+            return $dispatch;
+        }
+
+        return $gate->mismatch() ?? (($this->now)() < $dispatch->deadline ? $dispatch : ExecutionReason::Expired);
+    }
+
+    /**
+     * Ends the invocation without the effect.
+     *
+     * After a write that failed nobody knows which record the store holds, so
+     * each one that this call can have written is tried. That is safe because
+     * this call stored the request: no other one runs its effect.
+     */
+    private function refuse(InvocationCheckpoint $proposed, ExecutionReason $reason): ExecutionResult
+    {
+        $end = $reason === ExecutionReason::PolicyRefused ? InvocationState::Denied : InvocationState::CancelledLocal;
+        $isStored = false;
+        try {
+            for ($held = $proposed; $held !== null && !$isStored; $held = $held->after(InvocationState::Authorized) ?? $held->after(InvocationState::Running)) {
+                $isStored = $this->store->commit($held, $end) !== null;
+            }
+        } catch (\Throwable) {
+            $isStored = false;   // recovery ends the invocation
+        }
+
+        return new ExecutionResult(reason: $reason, state: $end, stored: $isStored);
+    }
+
+    /**
+     * Runs the effect and stores its end. From here on nothing is an exception, because the caller has to learn what happened.
+     *
+     * @param array<string, mixed> $arguments
+     * @param Closure(array<string, mixed>, DateTimeImmutable): EffectOutcome $effect
+     */
+    private function run(Dispatch $dispatch, array $arguments, Closure $effect): ExecutionResult
+    {
+        try {
+            $outcome = self::call(effect: $effect, arguments: $arguments, deadline: $dispatch->deadline);
+            // A success is a fact, whenever it comes. "It did not happen" is after the deadline most often a timeout.
+            if ($outcome->state !== InvocationState::Succeeded && ($this->now)() >= $dispatch->deadline) {
+                $outcome = EffectOutcome::unknown($outcome->result);
+            }
+        } catch (\Throwable) {
+            $outcome = EffectOutcome::unknown();
+        }
+
+        try {
+            $isStored = $this->store->commit(held: $dispatch->running, next: $outcome->state, reference: $outcome->reference) !== null;
+        } catch (\Throwable) {
+            $isStored = false;   // recovery asks for evidence
+        }
+
+        return new ExecutionResult(reason: ExecutionReason::EffectRan, state: $outcome->state, stored: $isStored, result: $outcome->result, reference: $outcome->reference);
+    }
+
+    /**
+     * Its return type makes an exception of an effect that returns something else.
+     *
+     * @param Closure(array<string, mixed>, DateTimeImmutable): EffectOutcome $effect
+     * @param array<string, mixed> $arguments
+     */
+    private static function call(Closure $effect, array $arguments, DateTimeImmutable $deadline): EffectOutcome
+    {
+        return $effect($arguments, $deadline);
+    }
+}

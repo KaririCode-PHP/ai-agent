@@ -5,13 +5,10 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
-use DateTimeImmutable;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
-use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
-use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Contract\Result;
@@ -147,7 +144,7 @@ final class EvidenceTest extends StoreTestCase
         $answers = [];
         $comesIn = new AfterStatement($statement, function () use ($second, &$answers): void {
             try {
-                $answers['inv-2'] = self::store($this->db->impatient())->reconcile($second, self::evidence('receipt-981'));
+                $answers['inv-2'] = $this->store($this->db->impatient())->reconcile($second, self::evidence('receipt-981'));
             } catch (QueryException) {
                 $answers['inv-2'] = PersistenceOutcome::Denied;
             }
@@ -226,7 +223,7 @@ final class EvidenceTest extends StoreTestCase
         $connection = self::createStub(Connection::class);
         $connection->method('transactional')->willThrowException($failure = QueryException::uniqueViolation());
         $connection->method('executeQuery')->willReturn($found);
-        $store = self::store($connection);
+        $store = $this->store($connection);
         $unknown = (new Proposal())->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
 
         try {
@@ -297,11 +294,6 @@ final class EvidenceTest extends StoreTestCase
     private static function anotherPayment(): Proposal
     {
         return new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2');
-    }
-
-    private static function store(Connection $writer): DatabaseCheckpoints
-    {
-        return new DatabaseCheckpoints(writer: $writer, limits: new InvocationLimits(), now: static fn(): DateTimeImmutable => new DateTimeImmutable('@100'));
     }
 
     /** @return array<string, string> what each reference said, and at which second it said so first */

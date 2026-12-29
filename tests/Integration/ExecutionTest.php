@@ -1,0 +1,638 @@
+<?php
+
+declare(strict_types=1);
+
+namespace KaririCode\AI\Agent\Tests\Integration;
+
+use Closure;
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Core\InvocationExecutor;
+use KaririCode\AI\Agent\Enum\ExecutionReason;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
+use KaririCode\AI\Agent\Exception\OpenTransactionException;
+use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Tests\Support\AfterStatement;
+use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
+use KaririCode\AI\Agent\Tests\Support\Process\Race;
+use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
+use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
+use KaririCode\AI\Agent\ValueObject\EffectOutcome;
+use KaririCode\AI\Agent\ValueObject\ExecutionResult;
+use KaririCode\AI\Agent\ValueObject\InvocationProposal;
+use KaririCode\Contract\Context\ContextStorage;
+use KaririCode\Contract\Security\Identity;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
+
+/** What execute() makes of a request: INVOCATION_LIFECYCLE.md, from "Before the effect" to "A request that comes again". */
+final class ExecutionTest extends StoreTestCase
+{
+    private ContextStorage $context;
+    private CallbackPolicy $policy;
+
+    /** @var list<array<string, mixed>> the arguments of each payment */
+    private array $payments = [];
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->context = (new Proposal())->context();
+        $this->policy = new CallbackPolicy(static fn(): bool => true);
+    }
+
+    #[Test]
+    public function theEffectRunsAndItsEndIsStored(): void
+    {
+        self::assertEquals(
+            new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, stored: true, result: 'Thank you.', reference: 'receipt-981'),
+            $this->execute(),
+        );
+        self::assertSame([['invoice' => '42']], $this->payments);
+        $stored = $this->worker()->load('acme', 'inv-1');
+        self::assertSame([InvocationState::Succeeded, 'receipt-981'], [$stored?->state, $stored?->reference]);
+    }
+
+    #[Test]
+    public function theEffectRunsWhenItsClaimIsStoredAndKnowsItsDeadline(): void
+    {
+        $seen = [];
+        $this->execute(effect: function (array $arguments, DateTimeImmutable $deadline) use (&$seen): EffectOutcome {
+            $seen = [$this->state('inv-1'), $deadline->getTimestamp()];
+
+            return EffectOutcome::unknown();
+        });
+
+        self::assertSame([InvocationState::Running, 120], $seen);
+    }
+
+    #[Test]
+    public function thePolicyJudgesThePersonAndTheArgumentsTwice(): void
+    {
+        $asked = [];
+        $this->policy = new CallbackPolicy(static function (Identity $person, InvocationProposal $proposal) use (&$asked): bool {
+            $asked[] = [$person->subject, $proposal->target->action, $proposal->arguments];
+
+            return true;
+        });
+        $this->execute();
+
+        self::assertSame(array_fill(0, 2, ['ana', 'invoice.pay', ['invoice' => '42']]), $asked);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function theEffectGetsWhatWasApprovedWhateverChangesMeanwhile(): void
+    {
+        $cents = 9_900;
+        $approved = (new Proposal(arguments: ['invoice' => '42', 'cents' => &$cents]))->proposal();
+        $this->policy = new CallbackPolicy(static function () use (&$cents): bool {
+            $cents = 1_000_000;
+
+            return true;
+        });
+        $this->executor()->execute($this->context, $approved, $this->pay(...));
+
+        self::assertSame(1_000_000, $cents);
+        self::assertSame([['invoice' => '42', 'cents' => 9_900]], $this->payments);
+    }
+
+    /** @param Closure(self): void $change */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('changes')]
+    public function aChangeAtAnyMomentBeforeTheEffectPreventsIt(Closure $change, ExecutionReason $reason): void
+    {
+        foreach (self::moments() as $number => [$when, $statement, $question]) {
+            [$this->now, $this->context] = [100, (new Proposal())->context()];
+            $result = $this->executeWhile(proposal: Proposal::number($number), statement: $statement, question: $question, happens: fn() => $change($this));
+
+            self::assertEquals(new ExecutionResult(reason: $reason, state: InvocationState::CancelledLocal, stored: true), $result, $when);
+            self::assertSame(InvocationState::CancelledLocal, $this->state("inv-{$number}"), $when);
+        }
+        self::assertSame([], $this->payments);
+    }
+
+    /** @return iterable<string, array{Closure(self): void, ExecutionReason}> */
+    public static function changes(): iterable
+    {
+        yield 'another person' => [static function (self $test): void {
+            $test->context->store(Identity::class, new SyntheticIdentity('eve', 'acme'));
+        }, ExecutionReason::ContextChanged];
+        yield 'another tenant' => [static function (self $test): void {
+            $test->context->store(Identity::class, new SyntheticIdentity('ana', 'globex'));
+        }, ExecutionReason::ContextChanged];
+        yield 'nobody' => [static function (self $test): void {
+            $test->context->clear();
+        }, ExecutionReason::ContextChanged];
+        yield 'too late' => [static function (self $test): void {
+            $test->now = 1_000;
+        }, ExecutionReason::Expired];
+    }
+
+    /** @return list<array{string, int, int}> when it is, the statement that has just run, and the question that the policy answers */
+    private static function moments(): array
+    {
+        return [
+            ['after the request was stored', 1, 0],
+            ['while the policy decides', 0, 1],
+            ['after the approval was stored', 2, 0],
+            ['while the policy decides again', 0, 2],
+            ['after the claim', 3, 0],
+        ];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aClaimThatTookTheTimeOfTheEffectPreventsIt(): void
+    {
+        foreach ([[119, ExecutionReason::EffectRan], [120, ExecutionReason::Expired]] as [$second, $reason]) {
+            $this->now = 100;
+            $result = $this->executeWhile(proposal: Proposal::number($second), statement: 3, question: 0, happens: function () use ($second): void {
+                $this->now = $second;
+            });
+
+            self::assertSame($reason, $result->reason);
+        }
+        self::assertCount(1, $this->payments);
+        self::assertSame(InvocationState::CancelledLocal, $this->state('inv-120'));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('questions')]
+    public function aRefusalOfThePolicyIsFinal(int $question): void
+    {
+        $this->policy = new CallbackPolicy(fn(): bool => $this->policy->calls !== $question);
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::PolicyRefused, state: InvocationState::Denied, stored: true), $this->execute());
+        self::assertSame($question, $this->policy->calls);
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Repeated, state: InvocationState::Denied, stored: true), $this->execute());
+        self::assertSame([], $this->payments);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('questions')]
+    public function aPolicyThatFailsRefuses(int $question): void
+    {
+        $this->policy = new CallbackPolicy(fn(): bool => $this->policy->calls === $question ? throw new \RuntimeException('The policy server is down.') : true);
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $this->execute());
+        self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function questions(): iterable
+    {
+        yield 'the first time' => [1];
+        yield 'just before the effect' => [2];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aClockThatGoesBackDoesNotReviveARequest(): void
+    {
+        $this->now = 1_000;
+        self::assertSame(ExecutionReason::Expired, $this->execute()->reason);
+        $this->now = 100;
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Repeated, state: InvocationState::CancelledLocal, stored: true), $this->execute());
+        self::assertSame([], $this->payments);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('readsOfTheClock')]
+    public function aClockThatFailsPreventsTheEffect(int $read, InvocationState $reached): void
+    {
+        $works = $this->clock;
+        $this->clock = self::failing($works, $read, $read);
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $this->execute(Proposal::number(1)));
+        self::assertSame(InvocationState::CancelledLocal, $this->state('inv-1'));
+
+        // It stays away, so nothing can be stored any more. Recovery ends the invocation.
+        $this->clock = self::failing($works, $read, \PHP_INT_MAX);
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal), $this->execute(Proposal::number(2)));
+        self::assertSame([$reached, []], [$this->state('inv-2'), $this->payments]);
+    }
+
+    /** @return iterable<string, array{int, InvocationState}> */
+    public static function readsOfTheClock(): iterable
+    {
+        yield 'before the policy decides' => [2, InvocationState::Proposed];
+        yield 'after the policy decided' => [3, InvocationState::Proposed];
+        yield 'when the approval is stored' => [4, InvocationState::Proposed];
+        yield 'before the policy decides again' => [5, InvocationState::Authorized];
+        yield 'after the policy decided again' => [6, InvocationState::Authorized];
+        yield 'when the dispatch is claimed' => [7, InvocationState::Authorized];
+        yield 'when the expiry is compared for the last time' => [8, InvocationState::Running];
+        yield 'when the deadline is compared' => [9, InvocationState::Running];
+    }
+
+    /**
+     * @param Closure(): DateTimeImmutable $clock
+     *
+     * @return Closure(): DateTimeImmutable a clock that fails from one read to another one
+     */
+    private static function failing(Closure $clock, int $from, int $to): Closure
+    {
+        $read = 0;
+
+        return static function () use ($clock, $from, $to, &$read): DateTimeImmutable {
+            ++$read;
+
+            return $read >= $from && $read <= $to ? throw new \RuntimeException('The clock is not there.') : $clock();
+        };
+    }
+
+    /** After a statement whose answer was lost nobody knows whether it was stored. Here it was. */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('lostAnswers')]
+    public function aWriteWhoseAnswerIsLostPreventsTheEffect(int $statement): void
+    {
+        $result = $this->execute(worker: $this->worker(new AfterStatement($statement, self::connectionLost(...))));
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $result);
+        self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function lostAnswers(): iterable
+    {
+        yield 'of the approval' => [2];
+        yield 'of the claim' => [3];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function nobodyKnowsTheStateOfARequestThatTheStoreDidNotConfirm(): void
+    {
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable), $this->execute(worker: $this->worker(new AfterStatement(1, self::connectionLost(...)))));
+        self::assertSame([InvocationState::Proposed, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aStoreThatStaysAwayPreventsTheEffect(): void
+    {
+        $admin = $this->db->open();
+        foreach ([[0, null, null], [1, InvocationState::CancelledLocal, InvocationState::Proposed], [2, InvocationState::CancelledLocal, InvocationState::Authorized]] as [$statement, $state, $left]) {
+            $goes = static fn() => $admin->executeStatement('ALTER TABLE kc_ai_agent_checkpoint RENAME TO away');
+            $worker = $this->worker(new AfterStatement($statement, $goes));
+            if ($statement === 0) {
+                $goes();
+            }
+            $result = $this->execute(Proposal::number($statement), worker: $worker);
+            $admin->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_checkpoint');
+
+            self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: $state), $result);
+            self::assertSame($left, $this->state("inv-{$statement}"));
+        }
+        self::assertSame([], $this->payments);
+    }
+
+    private static function connectionLost(): never
+    {
+        throw new \RuntimeException('The connection is gone.');
+    }
+
+    /** Recovery ends what this worker held for too long, before or after the approval. */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('questions')]
+    public function aWorkerThatWasTooSlowRunsNothing(int $question): void
+    {
+        $result = $this->executeWhile(proposal: new Proposal(), statement: 0, question: $question, happens: $this->takeOver(...));
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::TakenOver, state: InvocationState::CancelledLocal), $result);
+        self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    private function takeOver(): void
+    {
+        $this->now = 130;
+        $worker = $this->worker();
+        $left = $worker->load('acme', 'inv-1');
+        self::assertNotNull($left);
+        self::assertNotNull($worker->takeOver($left));
+    }
+
+    /** @param Closure(): EffectOutcome $effect */
+    #[Test]
+    #[DataProvider('outcomes')]
+    public function theEndIsWhatTheEffectSaysOrUnknown(Closure $effect, ExecutionResult $expected): void
+    {
+        self::assertEquals($expected, $this->execute(effect: $effect));
+        $stored = $this->worker()->load('acme', 'inv-1');
+        self::assertSame([$expected->state, $expected->reference], [$stored?->state, $stored?->reference]);
+    }
+
+    /** @return iterable<string, array{Closure, ExecutionResult}> */
+    public static function outcomes(): iterable
+    {
+        $ran = static fn(InvocationState $state, mixed $result = null, ?string $reference = null): ExecutionResult
+            => new ExecutionResult(reason: ExecutionReason::EffectRan, state: $state, stored: true, result: $result, reference: $reference);
+
+        yield 'it did not happen' => [static fn(): EffectOutcome => EffectOutcome::failed('Declined.', 'decline-7'), $ran(InvocationState::Failed, 'Declined.', 'decline-7')];
+        yield 'the provider cancelled it' => [static fn(): EffectOutcome => EffectOutcome::cancelled(), $ran(InvocationState::CancelledRemote)];
+        yield 'nobody knows' => [static fn(): EffectOutcome => EffectOutcome::unknown(), $ran(InvocationState::Unknown)];
+        yield 'it throws' => [static fn(): EffectOutcome => throw new \RuntimeException('The provider did not answer.'), $ran(InvocationState::Unknown)];
+        yield 'it returns something else' => [static fn(): string => 'paid', $ran(InvocationState::Unknown)];
+        yield 'its reference has another form' => [static fn(): EffectOutcome => EffectOutcome::succeeded('Thank you.', "receipt\n981"), $ran(InvocationState::Succeeded, 'Thank you.')];
+    }
+
+    #[Test]
+    #[DataProvider('lateOutcomes')]
+    public function onlyASuccessCountsAfterTheDeadline(EffectOutcome $says, InvocationState $state): void
+    {
+        foreach ([119, 120] as $second) {
+            $this->now = 100;
+            $result = $this->execute(Proposal::number($second), function () use ($says, $second): EffectOutcome {
+                $this->now = $second;
+
+                return $says;
+            });
+            $isLate = $second === 120;
+
+            self::assertSame([$isLate ? $state : $says->state, true, 'It says so.'], [$result->state, $result->stored, $result->result]);
+            self::assertSame($result->state, $this->state("inv-{$second}"));
+        }
+    }
+
+    /** @return iterable<string, array{EffectOutcome, InvocationState}> */
+    public static function lateOutcomes(): iterable
+    {
+        yield 'it happened' => [EffectOutcome::succeeded('It says so.'), InvocationState::Succeeded];
+        yield 'it did not happen' => [EffectOutcome::failed('It says so.'), InvocationState::Unknown];
+        yield 'the provider cancelled it' => [EffectOutcome::cancelled('It says so.'), InvocationState::Unknown];
+    }
+
+    /** @param Closure(self): DatabaseCheckpoints $worker */
+    #[Test]
+    #[DataProvider('endsThatAreNotStored')]
+    public function theCallerLearnsWhatHappenedAlsoWhenTheStoreDoesNot(Closure $worker, Closure $meanwhile, InvocationState $stored): void
+    {
+        $result = $this->execute(
+            effect: function () use ($meanwhile): EffectOutcome {
+                $meanwhile($this);
+
+                return EffectOutcome::succeeded('Thank you.', 'receipt-981');
+            },
+            worker: $worker($this),
+        );
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, result: 'Thank you.', reference: 'receipt-981'), $result);
+        self::assertSame($stored, $this->state('inv-1'));
+    }
+
+    /** @return iterable<string, array{Closure(self): DatabaseCheckpoints, Closure(self): void, InvocationState}> */
+    public static function endsThatAreNotStored(): iterable
+    {
+        $worker = static fn(self $test): DatabaseCheckpoints => $test->worker();
+        $nothing = static function (): void {};
+
+        yield 'another worker took it over' => [$worker, static fn(self $test) => $test->takeOver(), InvocationState::Unknown];
+        yield 'the clock fails' => [$worker, static function (self $test): void {
+            $works = $test->clock;
+            $reads = 0;
+            $test->clock = static function () use ($works, &$reads): DateTimeImmutable {
+                return ++$reads === 1 ? throw new \RuntimeException('The clock is not there.') : $works();
+            };
+        }, InvocationState::Running];
+        yield 'the answer of the store is lost' => [static fn(self $test): DatabaseCheckpoints => $test->worker(new AfterStatement(4, self::connectionLost(...))), $nothing, InvocationState::Succeeded];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aRequestThatComesAgainGetsTheStateAndRunsNothing(): void
+    {
+        foreach (InvocationState::cases() as $number => $state) {
+            $held = $this->bring($this->worker(), $state, Proposal::number($number));
+            $again = new Proposal(invocation: "again-{$number}", key: $held->identity->idempotencyKey, attempt: "again-{$number}");
+
+            self::assertEquals(new ExecutionResult(reason: ExecutionReason::Repeated, state: $state, stored: true), $this->execute($again));
+            self::assertEquals($held, $this->worker()->load('acme', "inv-{$number}"));
+        }
+        self::assertSame([0, []], [$this->policy->calls, $this->payments]);
+    }
+
+    #[Test]
+    public function aRequestThatWasPaidIsStillPaidAfterItsExpiry(): void
+    {
+        $this->execute();
+        $this->now = 1_000;
+
+        self::assertEquals(
+            new ExecutionResult(reason: ExecutionReason::Repeated, state: InvocationState::Succeeded, stored: true, reference: 'receipt-981'),
+            $this->execute(),
+        );
+        self::assertCount(1, $this->payments);
+    }
+
+    #[Test]
+    public function aRequestWhoseRecordWasDeletedMeanwhileHasNoState(): void
+    {
+        $this->bring($this->worker(), InvocationState::Succeeded);
+        $deletes = new AfterStatement(1, fn() => $this->db->open()->executeStatement('DELETE FROM kc_ai_agent_checkpoint'));
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Repeated), $this->execute(worker: $this->worker($deletes)));
+        self::assertSame([], $this->payments);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('conflicts')]
+    public function anotherRequestUnderTheSameIdsIsAConflict(Proposal $other): void
+    {
+        $held = $this->bring($this->worker(), InvocationState::Succeeded);
+        $this->context = $other->context();
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Conflict), $this->execute($other));
+        self::assertEquals($held, $this->worker()->load('acme', 'inv-1'));
+        self::assertSame([0, []], [$this->policy->calls, $this->payments]);
+    }
+
+    /** @return iterable<string, array{Proposal}> */
+    public static function conflicts(): iterable
+    {
+        yield 'other arguments' => [new Proposal(invocation: 'inv-2', attempt: 'attempt-2', arguments: ['invoice' => '43'])];
+        yield 'another person' => [new Proposal(invocation: 'inv-2', attempt: 'attempt-2', person: 'eve')];
+        yield 'a new key with a used invocation id' => [new Proposal(key: 'invoice-43-43-43-43', attempt: 'attempt-2')];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('strangers')]
+    public function withoutAPersonOfATenantNothingIsStored(?Identity $identity): void
+    {
+        $this->context = new SyntheticContext($identity);
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unauthenticated), $this->execute());
+        self::assertSame([0, []], [$this->policy->calls, $this->payments]);
+        self::assertEquals(0, $this->invocations());
+    }
+
+    /** @return iterable<string, array{?Identity}> */
+    public static function strangers(): iterable
+    {
+        yield 'nobody' => [null];
+        yield 'an anonymous visitor' => [new SyntheticIdentity('ana', 'acme', anonymous: true)];
+        yield 'a person without a tenant' => [new SyntheticIdentity('ana', null)];
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aContextThatFailsRefusesTheRequest(): void
+    {
+        $this->context = self::createStub(ContextStorage::class);
+        $this->context->method('find')->willThrowException(new \RuntimeException('The session is not there.'));
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable), $this->execute());
+        self::assertEquals([0, []], [$this->invocations(), $this->payments]);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('openings')]
+    public function aTransactionOfTheApplicationIsAMistakeAndNotAnAnswer(bool $isInThePolicy, ?InvocationState $left): void
+    {
+        $session = $this->db->open();
+        $this->policy = new CallbackPolicy(static function () use ($isInThePolicy, $session): bool {
+            if ($isInThePolicy) {
+                $session->beginTransaction();
+            }
+
+            return true;
+        });
+        if (!$isInThePolicy) {
+            $session->beginTransaction();
+        }
+
+        try {
+            $this->execute(worker: $this->store($session));
+            self::fail('Nothing can be stored inside a transaction of the application.');
+        } catch (OpenTransactionException) {
+            $session->rollBack();
+        }
+        self::assertSame([$left, []], [$this->state('inv-1'), $this->payments]);
+    }
+
+    /** @return iterable<string, array{bool, ?InvocationState}> */
+    public static function openings(): iterable
+    {
+        yield 'that was open before' => [false, null];
+        yield 'that the policy left open' => [true, InvocationState::Proposed];
+    }
+
+    #[Test]
+    public function anEffectThatLeavesATransactionOpenKeepsItsResult(): void
+    {
+        $session = $this->db->open();
+        $result = $this->execute(worker: $this->store($session), effect: static function () use ($session): EffectOutcome {
+            $session->beginTransaction();
+
+            return EffectOutcome::succeeded('Thank you.');
+        });
+        $session->rollBack();
+
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, result: 'Thank you.'), $result);
+        self::assertSame(InvocationState::Running, $this->state('inv-1'));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aDamagedRecordUnderTheKeyIsNotAnAnswer(): void
+    {
+        $this->bring($this->worker(), InvocationState::Succeeded);
+        $this->db->open()->executeStatement("UPDATE kc_ai_agent_checkpoint SET actor_id = 'eve'");
+
+        try {
+            $this->execute();
+            self::fail('Nobody can say what a damaged record holds.');
+        } catch (CorruptRecordException) {
+            self::assertSame([], $this->payments);
+        }
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[Group('process')]
+    public function oneOfManyProcessesPays(): void
+    {
+        $receipts = tempnam(sys_get_temp_dir(), 'kc-ai-agent-receipts-');
+        self::assertIsString($receipts);
+        $answers = Race::run(8, function (int $index) use ($receipts): Closure {
+            $executor = $this->executor();
+            $proposal = (new Proposal(invocation: "inv-{$index}", attempt: "attempt-{$index}"))->proposal();
+            $pay = static function () use ($receipts, $index): EffectOutcome {
+                file_put_contents($receipts, "receipt-{$index}\n", \FILE_APPEND | \LOCK_EX);
+
+                return EffectOutcome::succeeded(null, "receipt-{$index}");
+            };
+
+            return fn(): string => $executor->execute($this->context, $proposal, $pay)->reason->name;
+        });
+        $paid = file($receipts, \FILE_IGNORE_NEW_LINES);
+        unlink($receipts);
+        sort($answers);
+
+        self::assertSame(['EffectRan', ...array_fill(0, 7, 'Repeated')], $answers);
+        self::assertSame([$this->worker()->holder((new Proposal())->checkpoint())?->reference], $paid);
+    }
+
+    /** @param ?Closure $effect what runs instead of a payment */
+    private function execute(Proposal $proposal = new Proposal(), ?Closure $effect = null, ?DatabaseCheckpoints $worker = null): ExecutionResult
+    {
+        return $this->executor($worker)->execute($this->context, $proposal->proposal(), $effect ?? $this->pay(...));
+    }
+
+    /**
+     * A call during which something happens after a statement, or while the policy answers a question.
+     *
+     * @param Closure(): void $happens
+     */
+    private function executeWhile(Proposal $proposal, int $statement, int $question, Closure $happens): ExecutionResult
+    {
+        $this->policy = new CallbackPolicy(function () use ($question, $happens): bool {
+            if ($this->policy->calls === $question) {
+                $happens();
+            }
+
+            return true;
+        });
+
+        return $this->execute($proposal, worker: $this->worker(new AfterStatement($statement, $happens)));
+    }
+
+    private function executor(?DatabaseCheckpoints $worker = null): InvocationExecutor
+    {
+        return new InvocationExecutor(
+            store: $worker ?? $this->worker(),
+            policy: $this->policy,
+            now: fn(): DateTimeImmutable => ($this->clock)(),
+        );
+    }
+
+    /** @param array<string, mixed> $arguments */
+    private function pay(array $arguments): EffectOutcome
+    {
+        $this->payments[] = $arguments;
+
+        return EffectOutcome::succeeded(result: 'Thank you.', reference: 'receipt-981');
+    }
+
+    private function state(string $invocation): ?InvocationState
+    {
+        return $this->worker()->load('acme', $invocation)?->state;
+    }
+
+    private function invocations(): mixed
+    {
+        return $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_checkpoint')->fetchOne();
+    }
+}

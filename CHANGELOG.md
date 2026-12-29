@@ -9,9 +9,12 @@ The first release.
 
 ### Added
 
-- An invocation binds a proposed effect to the authenticated person, the tenant, the target, the digest of the
-  arguments and an expiry.
-- A gate compares that binding with the live context and asks the policy again just before the effect.
+- `InvocationExecutor::execute()` runs an effect that a model proposed at most once. The approval is bound to the
+  authenticated person, the tenant, the target, the digest of the arguments and an expiry. Just before the effect all of
+  that is compared again, and the policy of the application is asked again. The effect gets the arguments that were
+  approved, and a deadline.
+- The caller learns the state, the reason, whether the store holds it, and what the effect returned. A refusal or a
+  failure before the effect ends the invocation. An effect that throws or does not know leaves it `unknown`.
 - A store for SQLite, PostgreSQL, MySQL and MariaDB keeps one row for each invocation and lets one worker claim its
   dispatch. It needs `kariricode/database`, which is optional.
 - The same request under the same key gets the state of the invocation that holds the key. Another request under that key

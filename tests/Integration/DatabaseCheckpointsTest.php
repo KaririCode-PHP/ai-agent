@@ -16,7 +16,6 @@ use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
-use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
@@ -44,7 +43,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         foreach (InvocationState::cases() as $number => $state) {
-            $held = $this->bring($worker, $state, new Proposal(invocation: "inv-{$number}", key: "invoice-42-42-42-{$number}", attempt: "attempt-{$number}"));
+            $held = $this->bring($worker, $state, Proposal::number($number));
 
             self::assertEquals($held, $this->worker()->load('acme', "inv-{$number}"));
         }
@@ -367,11 +366,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $held = $this->bring($this->worker(), $state);
         $this->now = 130;
         $connection = $this->db->open();
-        $worker = new DatabaseCheckpoints(
-            writer: $connection,
-            limits: new InvocationLimits(),
-            now: fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now),
-        );
+        $worker = $this->store($connection);
         $connection->beginTransaction();
 
         try {

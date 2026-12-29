@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Support;
 
-use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Core\InvocationRecheck;
 use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
@@ -26,6 +24,12 @@ final readonly class Proposal
         public array $arguments = ['invoice' => '42'],
         public int $expiresAt = 1_000,
     ) {}
+
+    /** One of many that have nothing in common but the person and the invoice. */
+    public static function number(int $number): self
+    {
+        return new self(invocation: "inv-{$number}", key: "invoice-42-42-42-{$number}", attempt: "attempt-{$number}");
+    }
 
     /** The invocation as it is before anybody stored it. */
     public function checkpoint(): InvocationCheckpoint
@@ -58,11 +62,5 @@ final readonly class Proposal
     public function context(): SyntheticContext
     {
         return new SyntheticContext(new SyntheticIdentity($this->person, $this->tenant));
-    }
-
-    /** @param Closure(): DateTimeImmutable $now */
-    public function recheck(Closure $now): InvocationRecheck
-    {
-        return new InvocationRecheck(context: $this->context(), proposal: $this->proposal(), now: $now);
     }
 }

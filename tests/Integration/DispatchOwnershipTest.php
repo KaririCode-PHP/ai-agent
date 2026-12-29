@@ -4,13 +4,8 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
-use DateTimeImmutable;
-use KaririCode\AI\Agent\Core\PreDispatchGate;
 use KaririCode\AI\Agent\Enum\InvocationState;
-use KaririCode\AI\Agent\Enum\PreDispatchDecision;
-use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
 use KaririCode\AI\Agent\Tests\Support\Process\Race;
-use KaririCode\AI\Agent\Tests\Support\Proposal;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -18,21 +13,6 @@ use PHPUnit\Framework\Attributes\Test;
 /** Who may say how a dispatch ended: ADR-002, "Who may say what". */
 final class DispatchOwnershipTest extends StoreTestCase
 {
-    #[Test]
-    #[Group('fail-closed')]
-    public function theGateLetsAnEffectRunOnce(): void
-    {
-        $worker = $this->worker();
-        $authorized = $this->bring($worker, InvocationState::Authorized);
-        $now = fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now);
-        $gate = new PreDispatchGate(policy: new CallbackPolicy(static fn(): bool => true), store: $worker, now: $now);
-        $recheck = (new Proposal())->recheck($now);
-
-        self::assertSame(PreDispatchDecision::Authorized, $gate->authorize($authorized, $recheck));
-        self::assertSame(PreDispatchDecision::NotClaimed, $gate->authorize($authorized, $recheck));
-        self::assertSame(InvocationState::Running, $worker->load('acme', 'inv-1')?->state);
-    }
-
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('ends')]
