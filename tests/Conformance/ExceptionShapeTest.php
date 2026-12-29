@@ -48,6 +48,20 @@ final class ExceptionShapeTest extends TestCase
         self::assertSame($codes, $names);
     }
 
+    #[Test]
+    public function theReadmeSaysWhatEachCodeMeans(): void
+    {
+        $readme = SourceTree::read('README.md');
+        $family = static fn(ReflectionClass $type): string => substr($type->getShortName(), 0, -\strlen('Exception'));
+        $codes = array_column(AgentCode::cases(), 'value', 'name');
+
+        foreach (self::exceptions() as $type) {
+            $parent = $type->getParentClass();
+            self::assertNotFalse($parent);
+            self::assertStringContainsString("\n| `AIA_{$codes[$family($type)]}` | `{$type->getShortName()}` | {$family($parent)} | ", $readme);
+        }
+    }
+
     /** @return list<ReflectionClass<object>> */
     private static function exceptions(): array
     {

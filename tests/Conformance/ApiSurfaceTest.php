@@ -57,6 +57,17 @@ final class ApiSurfaceTest extends TestCase
         }
     }
 
+    /** Specification §17.2: a reader finds each capability there. */
+    #[Test]
+    public function theReadmeNamesEveryPublicType(): void
+    {
+        $readme = SourceTree::read('README.md');
+
+        foreach (self::publicTypes() as $name => $type) {
+            self::assertStringContainsString("`{$type->getShortName()}`", $readme, $name);
+        }
+    }
+
     #[Test]
     public function onlyWhatTheExecutorCallsIsAnInternalMember(): void
     {

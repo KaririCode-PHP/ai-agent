@@ -51,6 +51,17 @@ final class StructureTest extends TestCase
         self::assertSame([], $foreign);
     }
 
+    /** SECURITY.md gives the login of the application these rights and no other one. */
+    #[Test]
+    public function theStoreReadsInsertsAndUpdatesAndNothingElse(): void
+    {
+        \preg_match_all('/->(insert|update|delete)\(|[\'"]([A-Z]{4,}) /', implode(SourceTree::files('src/' . self::ADAPTER)), $verbs);
+        $rights = array_unique(array_filter([...array_map(strtoupper(...), $verbs[1]), ...$verbs[2]], static fn(string $verb): bool => $verb !== ''));
+        sort($rights);
+
+        self::assertSame(['INSERT', 'SELECT', 'UPDATE'], $rights);
+    }
+
     #[Test]
     public function nothingElseKnowsTheAdapter(): void
     {

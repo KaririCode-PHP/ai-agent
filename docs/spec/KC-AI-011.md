@@ -73,7 +73,7 @@ Each requirement of 0.1.0 has a test. [`traceability.csv`](../../tests/traceabil
 | KC-AI-011-R02 | KC-AI-011-T02 | A changed argument does not reach the effect |
 | KC-AI-011-R03 | KC-AI-011-T03 | A process that is killed at any step leaves a record that another process ends correctly. A value of another form is refused |
 | KC-AI-011-R04 | None | Not in 0.1.0 |
-| KC-AI-011-R05 | KC-AI-011-T05 | Whatever process dies, and whenever, the record ends with the truth and the effect runs once at most. Contradicting evidence is kept |
+| KC-AI-011-R05 | KC-AI-011-T05 | Whatever process dies, and whenever, the record ends with the truth and the effect runs at most once. Contradicting evidence is kept |
 | KC-AI-011-R06 | KC-AI-011-T06 | Another person, tenant, target or argument, an expiry, a refusal or a failure prevents the effect, and each failure is one event |
 | KC-AI-011-R07 | KC-AI-011-T07 | One of many workers wins, and a worker without the claim cannot end a dispatch |
 | KC-AI-011-R08 | None | Not in 0.1.0 |

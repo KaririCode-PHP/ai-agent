@@ -8,7 +8,7 @@ use KaririCode\AI\Agent\Tests\Support\SourceTree;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-/** The requirements of KC-AI-011, tests/traceability.csv, the security policy, the README and the tests say the same. */
+/** KC-AI-011, tests/traceability.csv, the security policy and the tests say the same. */
 final class TraceabilityTest extends TestCase
 {
     private const string LEFT_OUT = 'not in 0.1.0';
@@ -38,6 +38,38 @@ final class TraceabilityTest extends TestCase
                 self::assertGreaterThan(0, substr_count(SourceTree::files('tests')[strtr($class, '\\', '/') . '.php'] ?? '', '#[Test]'), "{$requirement}: {$class}");
             }
         }
+    }
+
+    /** Specification §22 and §24.5: a requirement of ASVS without a test is not claimed. */
+    #[Test]
+    public function theSecurityPolicyClaimsOnlyWhatATestShows(): void
+    {
+        $policy = SourceTree::read('SECURITY.md');
+        \preg_match_all('/^\| \w.* \| (V\d[^|]*) \|$/m', $policy, $threats);
+        \preg_match_all('/^\| (V\d[^|]*) \| .* \| (.+) \|$/m', $policy, $claims);
+        self::assertNotSame([], $claims[1]);
+        self::assertEqualsCanonicalizing(self::requirements($threats[1]), self::requirements($claims[1]));
+
+        $code = [];
+        foreach (SourceTree::files('tests') as $file => $text) {
+            $code[basename($file, '.php')] = $text;
+        }
+        foreach ($claims[2] as $proofs) {
+            self::assertGreaterThan(0, \preg_match_all('/`(\w+Test)::(\w+)`/', $proofs, $tests, \PREG_SET_ORDER), $proofs);
+            foreach ($tests as [$name, $class, $method]) {
+                self::assertStringContainsString("    public function {$method}(", $code[$class] ?? '', $name);
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $cells
+     *
+     * @return list<string> each requirement that they name, once
+     */
+    private static function requirements(array $cells): array
+    {
+        return array_values(array_unique(explode(', ', implode(', ', $cells))));
     }
 
     /** @return list<array{string, string, string, string}> requirement, test ID, classes, state */

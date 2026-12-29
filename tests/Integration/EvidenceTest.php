@@ -9,6 +9,7 @@ use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\Tests\Support\SourceTree;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Contract\Result;
@@ -177,14 +178,22 @@ final class EvidenceTest extends StoreTestCase
         self::assertSame(PersistenceOutcome::Replayed, $worker->reconcile($ended, self::evidence('receipt-981')));
     }
 
+    /** An end is never lost. SECURITY.md, "One receipt for two invocations", has the statement that finds the pair then. */
     #[Test]
     public function anEffectThatHappenedIsStoredEvenWhenItsIdIsUsed(): void
     {
         self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($this->bring($this->worker(), InvocationState::Unknown), self::evidence('receipt-981')));
         $worker = $this->worker();
-        $running = $this->bring($worker, InvocationState::Running, self::anotherPayment());
+        $endsWithIt = fn(Proposal $proposal): ?InvocationState => $worker->commit($this->bring($worker, InvocationState::Running, $proposal), InvocationState::Succeeded, 'receipt-981')?->state;
 
-        self::assertSame(InvocationState::Succeeded, $worker->commit($running, InvocationState::Succeeded, 'receipt-981')?->state);
+        self::assertSame(InvocationState::Succeeded, $endsWithIt(new Proposal(tenant: 'globex')));
+        self::assertSame([], $this->pairs());
+
+        self::assertSame(InvocationState::Succeeded, $endsWithIt(self::anotherPayment()));
+        self::assertSame([['acme', 'receipt-981', 'inv-1', 'inv-2']], $this->pairs());
+
+        self::assertSame(InvocationState::Succeeded, $endsWithIt(new Proposal(invocation: 'inv-3', key: 'invoice-44-44-44-44', attempt: 'attempt-3')));
+        self::assertSame([['acme', 'receipt-981', 'inv-1', 'inv-2'], ['acme', 'receipt-981', 'inv-1', 'inv-3'], ['acme', 'receipt-981', 'inv-2', 'inv-3']], $this->pairs());
     }
 
     #[Test]
@@ -294,6 +303,19 @@ final class EvidenceTest extends StoreTestCase
     private static function anotherPayment(): Proposal
     {
         return new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2');
+    }
+
+    /** @return list<list<mixed>> what the statement of SECURITY.md finds: the tenant, the reference and the two invocations */
+    private function pairs(): array
+    {
+        self::assertSame(1, \preg_match_all('/^```sql\n(.+?);\n```$/ms', SourceTree::read('SECURITY.md'), $statements));
+        $pairs = [];
+        foreach ($this->db->open()->executeQuery($statements[1][0] ?? '')->fetchAllNumeric() as [$tenant, $reference, $one, $other]) {
+            $pairs[] = [$tenant, $reference, min($one, $other), max($one, $other)];
+        }
+        sort($pairs);
+
+        return $pairs;
     }
 
     /** @return array<string, string> what each reference said, and at which second it said so first */
