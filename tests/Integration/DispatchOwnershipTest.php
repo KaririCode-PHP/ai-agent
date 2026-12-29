@@ -13,8 +13,8 @@ use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointProcessRace;
-use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofConnection;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofOutcome;
+use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -24,7 +24,7 @@ use PHPUnit\Framework\TestCase;
 final class DispatchOwnershipTest extends TestCase
 {
     private int $now = 100;
-    private ProofConnection $db;
+    private TestDatabase $db;
     private CheckpointFixture $fixture;
     private InvocationCheckpoint $initial;
 
@@ -32,7 +32,7 @@ final class DispatchOwnershipTest extends TestCase
     {
         $this->fixture = new CheckpointFixture();
         $this->initial = $this->fixture->record();
-        $this->database();
+        $this->db = TestDatabase::create();
     }
 
     protected function tearDown(): void
@@ -92,17 +92,18 @@ final class DispatchOwnershipTest extends TestCase
     {
         for ($round = 0; $round < 12; ++$round) {
             $this->db->remove();
-            $this->database();
+            $this->db = TestDatabase::create();
             $this->now = 100;
             $running = $this->running('worker-1');
             $this->now = 110;   // the lease of worker 1 is over for worker 2, whose clock is ahead
 
-            $results = (new CheckpointProcessRace())->run(2, function (int $index) use ($running): ProofOutcome {
+            $results = (new CheckpointProcessRace())->run(2, function (int $index) use ($running, $round): ProofOutcome {
                 if ($index === 0) {
                     $this->now = 109;
 
                     return $this->claim($running, 'worker-1') ? ProofOutcome::Delivered : ProofOutcome::Denied;
                 }
+                usleep(1_000 * $round);   // a little later in each round, so that both workers come first sometimes
                 $taken = $this->lease('worker-2')->takeOver($this->db->open(), $running);
                 $next = new CheckpointRecord($running->checkpoint, $running->fenceToken + 1);
 
@@ -113,12 +114,6 @@ final class DispatchOwnershipTest extends TestCase
 
             self::assertNotSame(['Delivered', 'Saved'], $results, 'round ' . $round);
         }
-    }
-
-    private function database(): void
-    {
-        $this->db = ProofConnection::sqlite();
-        $this->db->open()->executeStatement((string) file_get_contents(__DIR__ . '/../../resources/database/agent.sql'));
     }
 
     private function running(string $worker): CheckpointRecord
