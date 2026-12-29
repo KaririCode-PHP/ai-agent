@@ -1,7 +1,8 @@
 # Changelog
 
-Every release and what changed in it. Versions follow Semantic Versioning. Before 1.0.0 a minor release can change a
-public type, and its section says how to upgrade.
+Every release and what changed in it, for the people who use the library. Versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0.0 a minor release can change a public type, and its section says
+how to upgrade.
 
 ## [0.1.0] - unreleased
 
@@ -9,22 +10,30 @@ The first release.
 
 ### Added
 
-- `InvocationExecutor::execute()` runs an effect that a model proposed at most once. The approval is bound to the
-  authenticated person, the tenant, the target, the digest of the arguments and an expiry. Just before the effect all of
-  that is compared again, and the policy of the application is asked again. The effect gets the arguments that were
-  approved, and a deadline.
-- The caller learns the state, the reason, whether the store holds it, and what the effect returned. A refusal or a
-  failure before the effect ends the invocation. An effect that throws or does not know leaves it `unknown`.
-- A store for SQLite, PostgreSQL, MySQL and MariaDB keeps one row for each invocation and lets one worker claim its
-  dispatch. It needs `kariricode/database`, which is optional.
-- The same request under the same key gets the state of the invocation that holds the key. Another request under that key
-  is a conflict, and so is an invocation id or an attempt id that is used.
-- `InvocationExecutor::recover()` finds what a dead process left. What was not sent ends as `cancelled_local`. About the
-  rest it asks the `ReconciliationAuthority` of the application, again and again with longer and longer waits, and it
-  never runs the effect.
-- `InvocationLimits` says how long an effect may take, how long a worker keeps an invocation, and how often recovery
-  asks for evidence before the invocation waits for a person.
-- A row holds what another process needs to go on after a crash, the time of each state, and a reference to what proves
-  the end. It never holds the arguments, the result of the effect or the text of a failure.
-- An outcome that nobody knows stays `unknown` until evidence ends it. Evidence that comes later is kept and changes no
-  end, also when it says the opposite. A reference proves one invocation of a tenant and no other.
+- One call that runs what a model proposed, at most once (`InvocationExecutor::execute()`). It stores the request, asks
+  your policy, claims the right to run, and calls your closure with the arguments that were approved and a deadline. Of
+  several workers with the same request one runs it.
+- An approval that belongs to one request (`AuthorizationPolicy`): the person and the tenant from the authenticated
+  context, the action, the resource, the tool, the arguments and an expiry. Just before the effect all of that is
+  compared again, and the policy is asked again. A failure of the policy, the clock or the database prevents the effect.
+- An answer that says what is known (`ExecutionResult`): the state, the reason, what the effect returned, whether the
+  store holds it, and the exception that was caught. An effect that throws or does not know leaves the state `Unknown`.
+- A key for each thing that may happen once. The same request under the same key gets the state of the first one.
+  Another request under that key is a conflict, and so is an invocation id or an attempt id that is used.
+- Recovery after a crash (`InvocationExecutor::recover()`). It ends what was never sent. About the rest it asks your
+  `ReconciliationAuthority`, with longer and longer waits, and it never runs the effect. After the last time the
+  invocation waits for a person.
+- Evidence that counts once (`ReconciliationRecord`). A reference proves one invocation of a tenant and no other. What
+  contradicts a stored end is kept and changes nothing.
+- A store for SQLite, PostgreSQL, MySQL and MariaDB, with its two tables (`DatabaseCheckpoints`). A row says who asked
+  for what, when each state was reached, and what proves the end. It never holds the arguments, the result or the text
+  of a failure. It needs `kariricode/database`, which is optional.
+- An event for each failure that the library caught, without its text (`InvocationDisrupted`). It goes to a listener of
+  yours, for example an event dispatcher.
+- Limits for the time of an effect, for how long a worker keeps an invocation, and for how often recovery asks
+  (`InvocationLimits`).
+- Exceptions with the codes `AIA_5800` to `AIA_5802`, for what somebody has to correct: a limit out of its range, an
+  open transaction, and a damaged row.
+
+Three requirements of [KC-AI-011](docs/spec/KC-AI-011.md) are not part of it: the approval of a second person, a budget,
+and messages for other systems.
