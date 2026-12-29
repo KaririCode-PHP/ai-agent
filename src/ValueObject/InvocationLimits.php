@@ -15,8 +15,8 @@ use KaririCode\AI\Agent\Exception\InvalidLimitException;
  *
  * Recovery holds an invocation for one lease the first time, and each time
  * after that twice as long as before, at most a day. After the last time the
- * invocation waits for a person. With the defaults that is after three and a
- * half days.
+ * invocation waits for a person. With the defaults that is about three and a
+ * half days after the crash.
  *
  * Preconditions: each limit is in its range.
  *

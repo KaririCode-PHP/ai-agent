@@ -125,8 +125,8 @@ asks the provider with them.
 
 Each time counts as one pass. When the authority has no evidence, or fails, the invocation stays `unknown` until the
 next pass. The second pass comes one lease after the first one, and then the wait doubles, up to a day. With the default
-limits the tenth pass comes about eight hours after the crash, and the 14th, the last one, after three and a half days.
-So a provider that was down for a weekend is still asked, with few calls.
+limits the tenth pass comes about eight and a half hours after the crash, and the 14th, the last one, after about three
+and a half days. So a provider that was down for a weekend is still asked, with few calls.
 
 After the last pass the invocation stays `unknown` and waits for a person. This statement finds it. Its parameter is the
 number of passes:

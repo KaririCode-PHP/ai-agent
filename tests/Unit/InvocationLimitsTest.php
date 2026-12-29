@@ -71,4 +71,15 @@ final class InvocationLimitsTest extends TestCase
         yield 'the next one' => [13, 86_400];
         yield 'the last pass that a limit allows' => [101, 86_400];
     }
+
+    /** INVOCATION_LIFECYCLE.md, "Recovery", states both times. */
+    #[Test]
+    public function theDefaultsAskForAboutThreeAndAHalfDays(): void
+    {
+        $limits = new InvocationLimits();
+        $after = static fn(int $passes): int => array_sum(array_map($limits->leaseSecondsOf(...), range(1, $passes)));
+
+        self::assertEqualsWithDelta(8.5, $after(10) / 3_600, 0.1);
+        self::assertEqualsWithDelta(3.5, $after($limits->reconciliations) / 86_400, 0.1);
+    }
 }
