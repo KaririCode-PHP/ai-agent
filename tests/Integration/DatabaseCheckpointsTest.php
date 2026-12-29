@@ -462,6 +462,24 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         yield 'reconcile' => [InvocationState::Unknown, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->reconcile($held, $evidence)];
     }
 
+    /** As the documentation of CheckpointStore says: after an exception, load the invocation and compare. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aChangeWhoseAnswerWasLostIsFoundByLoadingAndNotByWritingItAgain(): void
+    {
+        $worker = $this->worker(new AfterStatement(2, static fn(): never => throw new \RuntimeException('The connection was lost.')));
+        $proposed = $this->bring($worker, InvocationState::Proposed);
+        $answer = 'none';
+        try {
+            $answer = $worker->commit($proposed, InvocationState::Authorized);
+        } catch (\RuntimeException) {
+            self::assertNull($worker->commit($proposed, InvocationState::Authorized));
+        }
+
+        self::assertSame('none', $answer);
+        self::assertEquals($proposed->after(InvocationState::Authorized), $worker->load('acme', 'inv-1'));
+    }
+
     #[Test]
     #[Group('fail-closed')]
     public function aDatabaseThatFailsIsNotAnAnswer(): void
