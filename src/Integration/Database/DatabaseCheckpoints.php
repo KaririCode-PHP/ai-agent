@@ -283,7 +283,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     {
         $checkpoint = $next->checkpoint;
         [$tenant, $invocation] = self::keys($checkpoint);
-        if (!DatabaseLease::permits(writer: $writer, record: $next, lease: $this->lease)) {
+        if (!DatabaseLease::permits(writer: $writer, record: $next, lease: $this->lease, recording: $phase === InvocationState::Running)
+            || ($phase === InvocationState::Running && !self::known($writer, $next))) {
             return false;
         }
 
@@ -298,6 +299,31 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             0 => false,
             1 => true,
             default => throw QueryException::executeFailed(),
+        };
+    }
+
+    /**
+     * Whether $next may be recorded about the running dispatch: unknown always;
+     * another end by the fence that claimed the intent alone, and for an intent
+     * that nobody claimed only that it was not sent.
+     */
+    private static function known(Connection $writer, CheckpointRecord $next): bool
+    {
+        $state = $next->checkpoint->state;
+        if ($state === InvocationState::Unknown) {
+            return true;
+        }
+
+        [$tenant, $invocation] = self::keys($next->checkpoint);
+        $row = $writer->executeQuery(
+            'SELECT status, fence FROM kc_ai_agent_outbox WHERE tenant_key = ? AND invocation_key = ? AND attempt_id = ?',
+            [$tenant, $invocation, $next->checkpoint->identity->attemptId],
+        )->fetchAssociative();
+
+        return match ($row === false ? null : $row['status'] ?? null) {
+            'claimed' => self::number($row['fence'] ?? null) === $next->fenceToken,
+            'pending' => $state === InvocationState::CancelledLocal,
+            default => false,
         };
     }
 

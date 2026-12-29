@@ -55,7 +55,7 @@ final readonly class DatabaseLease
     }
 
     /** Called inside the same transaction as the guarded mutation. */
-    public static function permits(Connection $writer, CheckpointRecord $record, ?self $lease): bool
+    public static function permits(Connection $writer, CheckpointRecord $record, ?self $lease, bool $recording = false): bool
     {
         $keys = self::lock($writer, $record);
         if ($lease === null) {
@@ -65,7 +65,16 @@ final readonly class DatabaseLease
             )->fetchNumeric();
         }
 
-        return $lease->active($writer, $record);
+        return $recording ? $lease->holds($writer, $keys, $record->fenceToken) : $lease->active($writer, $record);
+    }
+
+    /** @param array{string, string} $keys */
+    private function holds(Connection $writer, array $keys, int $fence): bool
+    {
+        return false !== $writer->executeQuery(
+            'SELECT fence FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND invocation_key = ? AND lease_owner = ? AND fence = ?',
+            [...$keys, $this->owner, $fence],
+        )->fetchNumeric();
     }
 
     /** Recheck after a possibly slow claim before granting dispatch. */
@@ -125,12 +134,9 @@ final readonly class DatabaseLease
     private static function transferIntent(Connection $writer, CheckpointRecord $current, array $keys): void
     {
         $checkpoint = $current->checkpoint;
-        $count = $writer->executeStatement(
-            "UPDATE kc_ai_agent_outbox SET fence = ? WHERE tenant_key = ? AND invocation_key = ? AND request_hash = ? AND attempt_id = ? AND dispatch_revision = ? AND fence = ? AND status IN ('pending', 'claimed')",
+        $writer->executeStatement(
+            "UPDATE kc_ai_agent_outbox SET fence = ? WHERE tenant_key = ? AND invocation_key = ? AND request_hash = ? AND attempt_id = ? AND dispatch_revision = ? AND fence = ? AND status = 'pending'",
             [$current->fenceToken + 1, ...$keys, $checkpoint->binding->requestHash, $checkpoint->identity->attemptId, $checkpoint->revision->value, $current->fenceToken],
         );
-        if ($count !== 1) {
-            throw QueryException::executeFailed();
-        }
     }
 }

@@ -172,7 +172,8 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Saved, $a->takeOver($this->writer, $second));
         $third = new CheckpointRecord($record->checkpoint, 3);
         self::assertFalse((new DatabaseOutboxClaim(writer: $this->writer, running: $third, lease: $a))->claim($binding, $key));
-        self::assertSame([['claimed', 3]], $this->writer->executeQuery('SELECT status, fence FROM kc_ai_agent_outbox')->fetchAllNumeric());
+        // The claimed intent keeps the fence of the worker that claimed it: only that worker knows how it ended.
+        self::assertSame([['claimed', 2]], $this->writer->executeQuery('SELECT status, fence FROM kc_ai_agent_outbox')->fetchAllNumeric());
     }
 
     public function testLeaseExpiringDuringClaimNeverGrantsDispatch(): void

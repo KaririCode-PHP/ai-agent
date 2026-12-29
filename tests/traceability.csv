@@ -5,7 +5,7 @@ KC-AI-011-R03,KC-AI-011-T03,Integration\OperationalStoreTest,in part
 KC-AI-011-R04,,,not in 0.1.0
 KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\OperationalStoreTest,in part
 KC-AI-011-R06,KC-AI-011-T06,Unit\AuthorizationBindingTest; Unit\InvocationTargetTest; Unit\PreDispatchGateTest,in part
-KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\OperationalStoreTest; Integration\DispatchOwnershipTest,in part
 KC-AI-011-R08,,,not in 0.1.0
 KC-AI-011-R09,,,not in 0.1.0
 KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\OperationalStoreTest,in part
