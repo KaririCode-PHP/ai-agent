@@ -59,22 +59,3 @@ Quiesce workers and reconcile old pending rows against their checkpoint first. H
 A claim is one guarded change of the intent from pending to claimed. A crash after claiming requires independent
 reconciliation, never automatic resubmission. No outbox relay is included. A message that arrives twice belongs to the
 Inbox of kariricode/queue.
-
-## Reproduction
-
-Run php tests/Integration/prove-operational.php sqlite on a Linux development
-host with pcntl. For pgsql use the same isolated socket, empty database and
-environment as tests/Integration/prove-checkpoint.php with at least 110
-available database sessions. Each race starts 100 processes. Use a fresh
-database for every run. The dedicated test creates its own tables.
-
-The CI workflow runs the same proof on a disposable MariaDB 10.11 container
-on loopback using the image digest pinned by kariricode/database. The test
-requires the explicit KC_AGENT_PROOF_MARIA opt-in and an ephemeral password.
-
-Local candidate evidence on PHP 8.4.27 with DevKit 1.14.0 includes SQLite
-and PostgreSQL 17.12. The isolated PostgreSQL run used authenticated loopback
-instead of the fixture socket. Lease takeover, registration, authorization, outbox, claim, uncertainty and
-resolution each produced one winner and 99 expected losing outcomes. The rollback
-tests inject failed outbox and resolution inserts on SQLite. Local MariaDB, distributed clock skew, external
-effects, production recovery and admission remain unverified.

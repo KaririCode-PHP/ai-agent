@@ -21,7 +21,7 @@ use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
-use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofConnection;
+use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 final class OperationalStoreTest extends TestCase
 {
     private int $tick = 100;
-    private ProofConnection $db;
+    private TestDatabase $db;
     private Connection $writer;
     private CheckpointFixture $fixture;
     private InvocationCheckpoint $initial;
@@ -37,11 +37,8 @@ final class OperationalStoreTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->db = ProofConnection::sqlite();
+        $this->db = TestDatabase::create();
         $this->writer = $this->db->open();
-        $schema = file_get_contents(__DIR__ . '/../../resources/database/agent.sql');
-        self::assertIsString($schema);
-        $this->writer->executeStatement($schema);
         $this->fixture = new CheckpointFixture();
         $this->initial = $this->fixture->record();
         $this->store = new DatabaseCheckpoints($this->writer, fn(): InvocationCheckpoint => $this->initial);
@@ -96,10 +93,10 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, 3), $zero));
         self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(new CheckpointRecord($authorized, 4), $zero));
         self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition($record, $zero));
-        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_outbox BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        $this->writer->executeStatement('ALTER TABLE kc_ai_agent_outbox RENAME TO away');   // every statement about it fails now
         self::assertSame(PersistenceOutcome::Unconfirmed, $this->store->commitTransition($record, $authorized->revision));
         self::assertEquals(new CheckpointRecord($authorized, 3), $this->store->load('tenant-a', 'inv-1'));
-        $this->writer->executeStatement('DROP TRIGGER interrupt');
+        $this->writer->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_outbox');
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition($record, $authorized->revision));
         $fresh = new DatabaseCheckpoints($this->db->open(), fn(): InvocationCheckpoint => $this->initial);
         self::assertEquals($record, $fresh->load('tenant-a', 'inv-1'));
@@ -160,10 +157,10 @@ final class OperationalStoreTest extends TestCase
         self::assertFalse((new DatabaseOutboxClaim($this->writer, $record))->claim($binding, $key));
         $this->tick = 110;
         self::assertFalse($claim->claim($binding, $key));
-        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE UPDATE ON kc_ai_agent_outbox BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        $this->writer->executeStatement('ALTER TABLE kc_ai_agent_outbox RENAME TO away');   // every statement about it fails now
         self::assertSame(PersistenceOutcome::Unconfirmed, $b->takeOver($this->writer, $record));
         self::assertEquals($record, $this->store->load('tenant-a', 'inv-1'));
-        $this->writer->executeStatement('DROP TRIGGER interrupt');
+        $this->writer->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_outbox');
         self::assertSame(PersistenceOutcome::Saved, $b->takeOver($this->writer, $record));
         self::assertFalse($claim->claim($binding, $key));
         $second = new CheckpointRecord($record->checkpoint, 2);
@@ -272,11 +269,11 @@ final class OperationalStoreTest extends TestCase
         $proof = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-42');
         self::assertNotNull($proof);
         $authority->answer = $proof;
-        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_resolution BEGIN SELECT RAISE(ABORT, 'stop'); END");
+        $this->writer->executeStatement('ALTER TABLE kc_ai_agent_resolution RENAME TO away');   // every statement about it fails now
         self::assertSame(PersistenceOutcome::Unconfirmed, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
         self::assertEquals($unknown, $store->load('tenant-a', 'inv-1'));
         self::assertSame(['unknown'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
-        $this->writer->executeStatement('DROP TRIGGER interrupt');
+        $this->writer->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_resolution');
         self::assertSame(PersistenceOutcome::Saved, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5));
         self::assertSame(PersistenceOutcome::Conflict, $store->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 6));
         self::assertSame(InvocationState::Succeeded, $store->load('tenant-a', 'inv-1')?->checkpoint->state);
