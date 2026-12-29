@@ -9,15 +9,18 @@ use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
 use KaririCode\AI\Agent\Contract\CheckpointStore;
 use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
+use KaririCode\AI\Agent\Enum\Disruption;
 use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\Event\InvocationDisrupted;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
 use KaririCode\AI\Agent\ValueObject\Dispatch;
 use KaririCode\AI\Agent\ValueObject\EffectOutcome;
 use KaririCode\AI\Agent\ValueObject\ExecutionResult;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
 use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\Contract\Context\ContextStorage;
 
@@ -43,12 +46,15 @@ use KaririCode\Contract\Context\ContextStorage;
  * for each thing that may happen once, such as the payment of invoice 42; not a
  * model, and not a new one for each click.
  *
+ * A listener of the application gets an InvocationDisrupted for each failure
+ * that the library catches. Without one, a failure of recovery is not seen.
+ *
  * Thread-safety: as safe as its store, its policy, its authority and its clock.
  * One store is one worker, so each process builds its own.
  *
- * Side effects: writes to the store, and execute() runs the effect. No
- * transaction is open while the policy decides, while the effect runs and while
- * the authority asks the provider.
+ * Side effects: writes to the store, calls the listener, and execute() runs the
+ * effect. No transaction is open while the policy decides, while the effect
+ * runs and while the authority asks the provider.
  *
  * Example:
  *
@@ -149,12 +155,16 @@ use KaririCode\Contract\Context\ContextStorage;
  */
 final readonly class InvocationExecutor
 {
-    /** @param Closure(): DateTimeImmutable $now */
+    /**
+     * @param Closure(): DateTimeImmutable $now
+     * @param null|Closure(object): void $listener gets an InvocationDisrupted for each failure, for example through an event dispatcher
+     */
     public function __construct(
         private CheckpointStore $store,
         private AuthorizationPolicy $policy,
         private ReconciliationAuthority $authority,
         private Closure $now,
+        private ?Closure $listener = null,
     ) {}
 
     /**
@@ -169,7 +179,7 @@ final readonly class InvocationExecutor
      */
     public function execute(ContextStorage $context, InvocationProposal $proposal, Closure $effect): ExecutionResult
     {
-        $registered = null;
+        $gate = $registered = $failure = null;
         try {
             $gate = PreDispatchGate::open(context: $context, proposal: $proposal, policy: $this->policy, now: $this->now);
             if ($gate === null) {
@@ -186,16 +196,23 @@ final readonly class InvocationExecutor
             $next = $this->dispatch($gate, $registered);
         } catch (CorruptRecordException|OpenTransactionException $mistake) {
             throw $mistake;
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             $next = ExecutionReason::Unavailable;
         }
 
-        return match (true) {
-            $next instanceof Dispatch => $this->run(dispatch: $next, arguments: $proposal->arguments, effect: $effect),
+        if ($next instanceof Dispatch) {
+            return $this->run(dispatch: $next, arguments: $proposal->arguments, effect: $effect);
+        }
+
+        $result = $registered === null
             // An earlier request can hold the key, and it may have ended well. So this answer has no state.
-            $registered === null => new ExecutionResult($next),
-            default => $this->refuse($registered, $next),
-        };
+            ? new ExecutionResult(reason: $next, failure: $failure)
+            : $this->refuse(proposed: $registered, reason: $next, failure: $failure);
+        if ($result->failure !== null) {
+            $this->report(reason: Disruption::CheckFailed, identity: $proposal->identity, tenantId: $gate?->approved->tenantId, failure: $result->failure);
+        }
+
+        return $result;
     }
 
     /**
@@ -227,14 +244,21 @@ final readonly class InvocationExecutor
     /** Asks for evidence once. Without it the invocation stays unknown until the next pass. */
     private function reconcile(InvocationCheckpoint $unknown): void
     {
+        $evidence = $failure = $refused = null;
         try {
             $evidence = $this->authority->lookup($unknown->identity, $unknown->binding);
-        } catch (\Throwable) {
-            $evidence = null;
+        } catch (\Throwable $failure) {
+            $refused = Disruption::AuthorityFailed;
         }
 
         if ($evidence !== null) {
-            $this->store->reconcile($unknown, $evidence);
+            $refused = match ($this->store->reconcile($unknown, $evidence)) {
+                PersistenceOutcome::Conflict, PersistenceOutcome::Denied => Disruption::EvidenceRefused,
+                default => null,
+            };
+        }
+        if ($refused !== null) {
+            $this->report(reason: $refused, identity: $unknown->identity, tenantId: $unknown->binding->tenantId, failure: $failure);
         }
     }
 
@@ -279,7 +303,7 @@ final readonly class InvocationExecutor
      * each one that this call can have written is tried. That is safe because
      * this call stored the request: no other one runs its effect.
      */
-    private function refuse(InvocationCheckpoint $proposed, ExecutionReason $reason): ExecutionResult
+    private function refuse(InvocationCheckpoint $proposed, ExecutionReason $reason, ?\Throwable $failure): ExecutionResult
     {
         $end = $reason === ExecutionReason::PolicyRefused ? InvocationState::Denied : InvocationState::CancelledLocal;
         $isStored = false;
@@ -287,11 +311,12 @@ final readonly class InvocationExecutor
             for ($held = $proposed; $held !== null && !$isStored; $held = $held->after(InvocationState::Authorized) ?? $held->after(InvocationState::Running)) {
                 $isStored = $this->store->commit($held, $end) !== null;
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $lost) {
             $isStored = false;   // recovery ends the invocation
+            $failure ??= $lost;
         }
 
-        return new ExecutionResult(reason: $reason, state: $end, stored: $isStored);
+        return new ExecutionResult(reason: $reason, state: $end, stored: $isStored, failure: $failure);
     }
 
     /**
@@ -302,23 +327,55 @@ final readonly class InvocationExecutor
      */
     private function run(Dispatch $dispatch, array $arguments, Closure $effect): ExecutionResult
     {
+        $running = $dispatch->running;
+        $failure = $lost = null;
         try {
             $outcome = self::call(effect: $effect, arguments: $arguments, deadline: $dispatch->deadline);
             // A success is a fact, whenever it comes. "It did not happen" is after the deadline most often a timeout.
             if ($outcome->state !== InvocationState::Succeeded && ($this->now)() >= $dispatch->deadline) {
                 $outcome = EffectOutcome::unknown($outcome->result);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
             $outcome = EffectOutcome::unknown();
+            $this->report(reason: Disruption::EffectFailed, identity: $running->identity, tenantId: $running->binding->tenantId, failure: $failure);
         }
 
         try {
-            $isStored = $this->store->commit(held: $dispatch->running, next: $outcome->state, reference: $outcome->reference) !== null;
-        } catch (\Throwable) {
+            $isStored = $this->store->commit(held: $running, next: $outcome->state, reference: $outcome->reference) !== null;
+        } catch (\Throwable $lost) {
             $isStored = false;   // recovery asks for evidence
         }
+        if (!$isStored) {
+            $this->report(reason: Disruption::EndNotStored, identity: $running->identity, tenantId: $running->binding->tenantId, failure: $lost);
+        }
 
-        return new ExecutionResult(reason: ExecutionReason::EffectRan, state: $outcome->state, stored: $isStored, result: $outcome->result, reference: $outcome->reference);
+        return new ExecutionResult(
+            reason: ExecutionReason::EffectRan,
+            state: $outcome->state,
+            stored: $isStored,
+            result: $outcome->result,
+            reference: $outcome->reference,
+            failure: $failure ?? $lost,
+        );
+    }
+
+    /** Tells the application. */
+    private function report(Disruption $reason, InvocationIdentity $identity, ?string $tenantId, ?\Throwable $failure): void
+    {
+        if ($this->listener === null) {
+            return;
+        }
+
+        try {
+            ($this->listener)(new InvocationDisrupted(
+                identity: $identity,
+                tenantId: $tenantId,
+                reason: $reason,
+                failureClass: $failure === null ? null : $failure::class,
+            ));
+        } catch (\Throwable) {
+            // A listener that fails changes nothing: the caller still has to learn what happened.
+        }
     }
 
     /**

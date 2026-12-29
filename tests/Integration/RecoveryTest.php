@@ -7,6 +7,7 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Core\InvocationExecutor;
+use KaririCode\AI\Agent\Enum\Disruption;
 use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
@@ -71,7 +72,7 @@ final class RecoveryTest extends StoreTestCase
 
     #[Test]
     #[DataProvider('silences')]
-    public function itStopsToAskAfterTheLastPass(Closure $silence): void
+    public function itStopsToAskAfterTheLastPass(Closure $silence, bool $fails): void
     {
         $this->bring($this->worker(), InvocationState::Running);
         $authority = new CallbackAuthority($silence);
@@ -82,16 +83,19 @@ final class RecoveryTest extends StoreTestCase
             }
         }
 
+        for ($question = 0; $fails && $question < 4; ++$question) {
+            $this->assertReported(Disruption::AuthorityFailed, \RuntimeException::class);
+        }
         self::assertSame([130, 160, 220, 340], $asked);
         self::assertCount(4, $authority->questions);
         self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', 'inv-1')?->state);
     }
 
-    /** @return iterable<string, array{Closure(): ?ReconciliationRecord}> */
+    /** @return iterable<string, array{Closure(): ?ReconciliationRecord, bool}> */
     public static function silences(): iterable
     {
-        yield 'the provider finds nothing' => [static fn(): ?ReconciliationRecord => null];
-        yield 'the provider is down' => [static fn(): never => throw new \RuntimeException('The provider is down.')];
+        yield 'the provider finds nothing' => [static fn(): ?ReconciliationRecord => null, false];
+        yield 'the provider is down' => [static fn(): never => throw new \RuntimeException('The provider is down.'), true];
     }
 
     #[Test]
@@ -130,6 +134,7 @@ final class RecoveryTest extends StoreTestCase
             [InvocationState::Unknown, InvocationState::Succeeded, InvocationState::Succeeded],
             array_map(fn(int $number): ?InvocationState => $this->worker()->load('acme', "inv-{$number}")?->state, [1, 2, 3]),
         );
+        $this->assertReported(Disruption::AuthorityFailed, \RuntimeException::class);
     }
 
     #[Test]
@@ -139,7 +144,7 @@ final class RecoveryTest extends StoreTestCase
             $this->bring($this->worker(), InvocationState::Running, Proposal::number($number));
         }
         $this->now = 130;
-        $executor = $this->executor(self::paid());
+        $executor = $this->executor(new CallbackAuthority(static fn(): ?ReconciliationRecord => null));
 
         self::assertSame([0, 0, 2, 1, 0], array_map($executor->recover(...), [-1, 0, 2, 2, 2]));
     }
@@ -156,6 +161,27 @@ final class RecoveryTest extends StoreTestCase
 
         self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-1')?->state);
         self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', 'inv-2')?->state);
+        $this->assertReported(Disruption::EvidenceRefused, invocation: 'inv-2');
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function evidenceThatContradictsAnEndIsReportedAndChangesNothing(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $slow = new CallbackAuthority(function (): ?ReconciliationRecord {
+            // While the first worker waits for its answer, its lease ends, and a second one hears that nothing was paid.
+            $this->now = 160;
+            $this->executor(new CallbackAuthority(static fn(): ?ReconciliationRecord => ReconciliationRecord::didNotHappen('audit-7')))->recover(1);
+
+            return ReconciliationRecord::happened('receipt-981');
+        });
+        $this->executor($slow)->recover(1);
+
+        self::assertSame(InvocationState::Failed, $this->worker()->load('acme', 'inv-1')?->state);
+        self::assertEquals(2, $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_evidence')->fetchOne());
+        $this->assertReported(Disruption::EvidenceRefused);
     }
 
     #[Test]
@@ -249,6 +275,7 @@ final class RecoveryTest extends StoreTestCase
             policy: new CallbackPolicy(static fn(): bool => true),
             authority: $authority,
             now: fn(): DateTimeImmutable => ($this->clock)(),
+            listener: $this->listen(...),
         );
     }
 }

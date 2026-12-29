@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
 use KaririCode\AI\Agent\Core\InvocationExecutor;
+use KaririCode\AI\Agent\Enum\Disruption;
 use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
@@ -25,6 +26,7 @@ use KaririCode\AI\Agent\ValueObject\ExecutionResult;
 use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
+use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -183,8 +185,9 @@ final class ExecutionTest extends StoreTestCase
     {
         $this->policy = new CallbackPolicy(fn(): bool => $this->policy->calls === $question ? throw new \RuntimeException('The policy server is down.') : true);
 
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $this->execute());
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true, failure: new \RuntimeException('The policy server is down.')), $this->execute());
         self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
     }
 
     /** @return iterable<string, array{int}> */
@@ -213,12 +216,14 @@ final class ExecutionTest extends StoreTestCase
     {
         $works = $this->clock;
         $this->clock = self::failing($works, $read, $read);
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $this->execute(Proposal::number(1)));
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true, failure: new \RuntimeException('The clock is not there.')), $this->execute(Proposal::number(1)));
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
         self::assertSame(InvocationState::CancelledLocal, $this->state('inv-1'));
 
         // It stays away, so nothing can be stored any more. Recovery ends the invocation.
         $this->clock = self::failing($works, $read, \PHP_INT_MAX);
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal), $this->execute(Proposal::number(2)));
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, failure: new \RuntimeException('The clock is not there.')), $this->execute(Proposal::number(2)));
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class, 'inv-2');
         self::assertSame([$reached, []], [$this->state('inv-2'), $this->payments]);
     }
 
@@ -259,8 +264,9 @@ final class ExecutionTest extends StoreTestCase
     {
         $result = $this->execute(worker: $this->worker(new AfterStatement($statement, self::connectionLost(...))));
 
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true), $result);
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true, failure: new \RuntimeException('The connection is gone.')), $result);
         self::assertSame([InvocationState::CancelledLocal, []], [$this->state('inv-1'), $this->payments]);
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
     }
 
     /** @return iterable<string, array{int}> */
@@ -274,7 +280,8 @@ final class ExecutionTest extends StoreTestCase
     #[Group('fail-closed')]
     public function nobodyKnowsTheStateOfARequestThatTheStoreDidNotConfirm(): void
     {
-        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable), $this->execute(worker: $this->worker(new AfterStatement(1, self::connectionLost(...)))));
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, failure: new \RuntimeException('The connection is gone.')), $this->execute(worker: $this->worker(new AfterStatement(1, self::connectionLost(...)))));
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
         self::assertSame([InvocationState::Proposed, []], [$this->state('inv-1'), $this->payments]);
     }
 
@@ -292,8 +299,10 @@ final class ExecutionTest extends StoreTestCase
             $result = $this->execute(Proposal::number($statement), worker: $worker);
             $admin->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_checkpoint');
 
-            self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: $state), $result);
+            self::assertSame([ExecutionReason::Unavailable, $state, false], [$result->reason, $result->state, $result->stored]);
+            self::assertInstanceOf(QueryException::class, $result->failure);
             self::assertSame($left, $this->state("inv-{$statement}"));
+            $this->assertReported(Disruption::CheckFailed, QueryException::class, "inv-{$statement}");
         }
         self::assertSame([], $this->payments);
     }
@@ -321,17 +330,26 @@ final class ExecutionTest extends StoreTestCase
         self::assertNotNull($this->worker()->takeOver());
     }
 
-    /** @param Closure(): EffectOutcome $effect */
+    /**
+     * @param Closure(): EffectOutcome $effect
+     * @param ?class-string<\Throwable> $failureClass
+     */
     #[Test]
     #[DataProvider('outcomes')]
-    public function theEndIsWhatTheEffectSaysOrUnknown(Closure $effect, ExecutionResult $expected): void
+    public function theEndIsWhatTheEffectSaysOrUnknown(Closure $effect, ExecutionResult $expected, ?string $failureClass = null): void
     {
-        self::assertEquals($expected, $this->execute(effect: $effect));
+        $result = $this->execute(effect: $effect);
         $stored = $this->worker()->load('acme', 'inv-1');
+
+        self::assertEquals($expected, new ExecutionResult(reason: $result->reason, state: $result->state, stored: $result->stored, result: $result->result, reference: $result->reference));
         self::assertSame([$expected->state, $expected->reference], [$stored?->state, $stored?->reference]);
+        self::assertSame($failureClass, $result->failure === null ? null : $result->failure::class);
+        if ($failureClass !== null) {
+            $this->assertReported(Disruption::EffectFailed, $failureClass);
+        }
     }
 
-    /** @return iterable<string, array{Closure, ExecutionResult}> */
+    /** @return iterable<string, array{0: Closure, 1: ExecutionResult, 2?: class-string<\Throwable>}> */
     public static function outcomes(): iterable
     {
         $ran = static fn(InvocationState $state, mixed $result = null, ?string $reference = null): ExecutionResult
@@ -340,8 +358,8 @@ final class ExecutionTest extends StoreTestCase
         yield 'it did not happen' => [static fn(): EffectOutcome => EffectOutcome::failed('Declined.', 'decline-7'), $ran(InvocationState::Failed, 'Declined.', 'decline-7')];
         yield 'the provider cancelled it' => [static fn(): EffectOutcome => EffectOutcome::cancelled(), $ran(InvocationState::CancelledRemote)];
         yield 'nobody knows' => [static fn(): EffectOutcome => EffectOutcome::unknown(), $ran(InvocationState::Unknown)];
-        yield 'it throws' => [static fn(): EffectOutcome => throw new \RuntimeException('The provider did not answer.'), $ran(InvocationState::Unknown)];
-        yield 'it returns something else' => [static fn(): string => 'paid', $ran(InvocationState::Unknown)];
+        yield 'it throws' => [static fn(): EffectOutcome => throw new \RuntimeException('The provider did not answer.'), $ran(InvocationState::Unknown), \RuntimeException::class];
+        yield 'it returns something else' => [static fn(): string => 'paid', $ran(InvocationState::Unknown), \TypeError::class];
         yield 'its reference has another form' => [static fn(): EffectOutcome => EffectOutcome::succeeded('Thank you.', "receipt\n981"), $ran(InvocationState::Succeeded, 'Thank you.')];
     }
 
@@ -374,7 +392,7 @@ final class ExecutionTest extends StoreTestCase
     /** @param Closure(self): DatabaseCheckpoints $worker */
     #[Test]
     #[DataProvider('endsThatAreNotStored')]
-    public function theCallerLearnsWhatHappenedAlsoWhenTheStoreDoesNot(Closure $worker, Closure $meanwhile, InvocationState $stored): void
+    public function theCallerLearnsWhatHappenedAlsoWhenTheStoreDoesNot(Closure $worker, Closure $meanwhile, InvocationState $stored, ?\RuntimeException $failure): void
     {
         $result = $this->execute(
             effect: function () use ($meanwhile): EffectOutcome {
@@ -385,25 +403,79 @@ final class ExecutionTest extends StoreTestCase
             worker: $worker($this),
         );
 
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, result: 'Thank you.', reference: 'receipt-981'), $result);
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, result: 'Thank you.', reference: 'receipt-981', failure: $failure), $result);
         self::assertSame($stored, $this->state('inv-1'));
+        $this->assertReported(Disruption::EndNotStored, $failure === null ? null : $failure::class);
     }
 
-    /** @return iterable<string, array{Closure(self): DatabaseCheckpoints, Closure(self): void, InvocationState}> */
+    /** @return iterable<string, array{Closure(self): DatabaseCheckpoints, Closure(self): void, InvocationState, ?\RuntimeException}> */
     public static function endsThatAreNotStored(): iterable
     {
         $worker = static fn(self $test): DatabaseCheckpoints => $test->worker();
         $nothing = static function (): void {};
 
-        yield 'another worker took it over' => [$worker, static fn(self $test) => $test->takeOver(), InvocationState::Unknown];
+        yield 'another worker took it over' => [$worker, static fn(self $test) => $test->takeOver(), InvocationState::Unknown, null];
         yield 'the clock fails' => [$worker, static function (self $test): void {
             $works = $test->clock;
             $reads = 0;
             $test->clock = static function () use ($works, &$reads): DateTimeImmutable {
                 return ++$reads === 1 ? throw new \RuntimeException('The clock is not there.') : $works();
             };
-        }, InvocationState::Running];
-        yield 'the answer of the store is lost' => [static fn(self $test): DatabaseCheckpoints => $test->worker(new AfterStatement(4, self::connectionLost(...))), $nothing, InvocationState::Succeeded];
+        }, InvocationState::Running, new \RuntimeException('The clock is not there.')];
+        yield 'the answer of the store is lost' => [static fn(self $test): DatabaseCheckpoints => $test->worker(new AfterStatement(4, self::connectionLost(...))), $nothing, InvocationState::Succeeded, new \RuntimeException('The connection is gone.')];
+    }
+
+    #[Test]
+    public function theAnswerHasTheFirstFailureAndEachOneIsReported(): void
+    {
+        $result = $this->execute(
+            effect: static fn(): never => throw new \LogicException('The provider answered with text that nobody expects.'),
+            worker: $this->worker(new AfterStatement(4, self::connectionLost(...))),
+        );
+
+        self::assertEquals(
+            new ExecutionResult(ExecutionReason::EffectRan, InvocationState::Unknown, failure: new \LogicException('The provider answered with text that nobody expects.')),
+            $result,
+        );
+        $this->assertReported(Disruption::EffectFailed, \LogicException::class);
+        $this->assertReported(Disruption::EndNotStored, \RuntimeException::class);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function theAnswerKeepsTheReasonOfTheRefusalWhenTheStoreFailsAfterIt(): void
+    {
+        $this->policy = new CallbackPolicy(static fn(): never => throw new \RuntimeException('The policy server is down.'));
+        $result = $this->execute(worker: $this->worker(new AfterStatement(2, self::connectionLost(...))));
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, InvocationState::CancelledLocal, failure: new \RuntimeException('The policy server is down.')), $result);
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aRefusalThatTheStoreDoesNotConfirmStaysARefusal(): void
+    {
+        $this->policy = new CallbackPolicy(static fn(): bool => false);
+        $result = $this->execute(worker: $this->worker(new AfterStatement(2, self::connectionLost(...))));
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::PolicyRefused, InvocationState::Denied, failure: new \RuntimeException('The connection is gone.')), $result);
+        self::assertSame([], $this->payments);
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aListenerThatFailsChangesNothing(): void
+    {
+        $fails = static fn(): never => throw new \RuntimeException('The dispatcher is down.');
+        $this->policy = new CallbackPolicy(fn(): bool => $this->policy->calls === 1 ? throw new \RuntimeException('The policy server is down.') : true);
+
+        $refused = $this->executor(listener: $fails)->execute($this->context, Proposal::number(1)->proposal(), $this->pay(...));
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::Unavailable, state: InvocationState::CancelledLocal, stored: true, failure: new \RuntimeException('The policy server is down.')), $refused);
+        $ran = $this->executor(listener: $fails)->execute($this->context, Proposal::number(2)->proposal(), static fn(): never => throw new \LogicException('It broke.'));
+        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Unknown, stored: true, failure: new \LogicException('It broke.')), $ran);
+        self::assertSame([], $this->payments);
     }
 
     #[Test]
@@ -491,8 +563,9 @@ final class ExecutionTest extends StoreTestCase
         $this->context = self::createStub(ContextStorage::class);
         $this->context->method('find')->willThrowException(new \RuntimeException('The session is not there.'));
 
-        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable), $this->execute());
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, failure: new \RuntimeException('The session is not there.')), $this->execute());
         self::assertEquals([0, []], [$this->invocations(), $this->payments]);
+        $this->assertReported(Disruption::CheckFailed, \RuntimeException::class, tenant: null);
     }
 
     #[Test]
@@ -539,8 +612,10 @@ final class ExecutionTest extends StoreTestCase
         });
         $session->rollBack();
 
-        self::assertEquals(new ExecutionResult(reason: ExecutionReason::EffectRan, state: InvocationState::Succeeded, result: 'Thank you.'), $result);
+        self::assertSame([ExecutionReason::EffectRan, InvocationState::Succeeded, false, 'Thank you.'], [$result->reason, $result->state, $result->stored, $result->result]);
+        self::assertInstanceOf(OpenTransactionException::class, $result->failure);
         self::assertSame(InvocationState::Running, $this->state('inv-1'));
+        $this->assertReported(Disruption::EndNotStored, OpenTransactionException::class);
     }
 
     #[Test]
@@ -603,13 +678,15 @@ final class ExecutionTest extends StoreTestCase
         return $this->execute($proposal, worker: $this->worker(new AfterStatement($statement, $happens)));
     }
 
-    private function executor(?DatabaseCheckpoints $worker = null): InvocationExecutor
+    /** @param ?Closure(object): void $listener */
+    private function executor(?DatabaseCheckpoints $worker = null, ?Closure $listener = null): InvocationExecutor
     {
         return new InvocationExecutor(
             store: $worker ?? $this->worker(),
             policy: $this->policy,
             authority: self::createStub(ReconciliationAuthority::class),
             now: fn(): DateTimeImmutable => ($this->clock)(),
+            listener: $listener ?? $this->listen(...),
         );
     }
 

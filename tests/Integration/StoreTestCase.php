@@ -6,8 +6,10 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Enum\Disruption;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\Event\InvocationDisrupted;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\Tests\Support\TestDatabase;
@@ -26,6 +28,9 @@ abstract class StoreTestCase extends TestCase
     /** @var Closure(): DateTimeImmutable the clock of every worker, which shows $now until a test replaces it */
     protected Closure $clock;
 
+    /** @var list<object> what the listener of an executor got, and no test asked for yet */
+    private array $reported = [];
+
     #[\Override]
     protected function setUp(): void
     {
@@ -37,6 +42,26 @@ abstract class StoreTestCase extends TestCase
     protected function tearDown(): void
     {
         $this->db->remove();
+    }
+
+    /** A refusal, an expiry and a conflict are answers. So a test that expects an event has to ask for it. */
+    #[\Override]
+    protected function assertPostConditions(): void
+    {
+        self::assertSame([], $this->reported);
+    }
+
+    final protected function listen(object $event): void
+    {
+        $this->reported[] = $event;
+    }
+
+    /** @param ?class-string $failureClass */
+    final protected function assertReported(Disruption $reason, ?string $failureClass = null, string $invocation = 'inv-1', ?string $tenant = 'acme'): void
+    {
+        $event = array_shift($this->reported);
+        self::assertInstanceOf(InvocationDisrupted::class, $event);
+        self::assertSame([$reason, $failureClass, $invocation, $tenant], [$event->reason, $event->failureClass, $event->identity->invocationId, $event->tenantId]);
     }
 
     /** A worker of its own, with a session of its own. */

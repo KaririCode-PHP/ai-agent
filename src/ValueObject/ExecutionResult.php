@@ -19,12 +19,15 @@ use KaririCode\AI\Agent\Enum\InvocationState;
  *   can show an earlier one, and recovery ends it.
  * - $result is what the effect returned, when this call ran it.
  * - $reference is the id that the effect returned.
+ * - $failure is the first exception that the library caught: of the policy, the
+ *   context, the clock or the store before the effect, of the effect, or of the
+ *   store after it. It is for the log of the application alone. It can hold a
+ *   statement of the database or data of the provider, so no person and no
+ *   model may see it. The library never stores it.
  *
  * A second caller gets the state and never the result, because the store does
  * not keep it. An application that wants to give the earlier answer again
- * stores it itself, inside the effect and under the idempotency key. The same
- * goes for an exception of the effect: the state is then unknown, and only the
- * effect can log what happened.
+ * stores it itself, inside the effect and under the idempotency key.
  *
  * Preconditions: none. Applications read it and build it only in their tests.
  *
@@ -66,5 +69,6 @@ final readonly class ExecutionResult
         public bool $stored = false,
         public mixed $result = null,
         public ?string $reference = null,
+        public ?\Throwable $failure = null,
     ) {}
 }

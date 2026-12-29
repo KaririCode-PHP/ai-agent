@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
 final class StructureTest extends TestCase
 {
     /** Of the folders that the Specification names, the ones that this package needs. */
-    private const array FOLDERS = ['Contract', 'Core', 'Enum', 'Exception', 'Integration', 'ValueObject'];
+    private const array FOLDERS = ['Contract', 'Core', 'Enum', 'Event', 'Exception', 'Integration', 'ValueObject'];
 
     /** What every class may use besides PHP. */
     private const array REQUIRED = ['KaririCode\AI\Agent\\', 'KaririCode\Contract\\', 'KaririCode\Exception\\', 'KaririCode\Serializer\\'];
