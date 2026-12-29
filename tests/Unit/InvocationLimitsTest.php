@@ -31,20 +31,20 @@ final class InvocationLimitsTest extends TestCase
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('refused')]
-    public function refusesALeaseThatCanEndBeforeTheEffect(int $effectSeconds, int $leaseSeconds, string $because): void
+    public function refusesALeaseThatCanEndBeforeTheEffect(int $effectSeconds, int $leaseSeconds, string $limit): void
     {
         $this->expectException(InvalidLimitException::class);
-        $this->expectExceptionMessage($because);
+        $this->expectExceptionMessage("] {$limit} is");
         new InvocationLimits(effectSeconds: $effectSeconds, leaseSeconds: $leaseSeconds);
     }
 
     /** @return iterable<string, array{int, int, string}> */
     public static function refused(): iterable
     {
-        yield 'no time for the effect' => [0, 60, 'effectSeconds goes from 1 to 86399.'];
-        yield 'an effect of a whole day' => [86_400, 86_401, 'effectSeconds goes from 1 to 86399.'];
-        yield 'a lease as long as the effect' => [30, 30, 'leaseSeconds goes from 31 to 86400.'];
-        yield 'a lease shorter than the effect' => [30, 29, 'leaseSeconds goes from 31 to 86400.'];
-        yield 'a lease longer than a day' => [30, 86_401, 'leaseSeconds goes from 31 to 86400.'];
+        yield 'no time for the effect' => [0, 60, 'effectSeconds'];
+        yield 'an effect of a whole day' => [86_400, 86_401, 'effectSeconds'];
+        yield 'a lease as long as the effect' => [30, 30, 'leaseSeconds'];
+        yield 'a lease shorter than the effect' => [30, 29, 'leaseSeconds'];
+        yield 'a lease longer than a day' => [30, 86_401, 'leaseSeconds'];
     }
 }

@@ -31,7 +31,7 @@ use KaririCode\AI\Agent\Exception\InvalidLimitException;
  * try {
  *     new InvocationLimits(effectSeconds: 30, leaseSeconds: 30);
  * } catch (InvalidLimitException $refused) {
- *     assert(str_contains($refused->getMessage(), 'leaseSeconds goes from 31'));
+ *     assert(str_contains($refused->getMessage(), 'leaseSeconds is longer than effectSeconds'));
  * }
  * assert(isset($refused));
  * ```
@@ -52,14 +52,12 @@ final readonly class InvocationLimits
      */
     public function __construct(public int $effectSeconds = 30, public int $leaseSeconds = 60)
     {
-        self::within(limit: 'effectSeconds', value: $effectSeconds, least: 1, most: self::DAY - 1);
-        self::within(limit: 'leaseSeconds', value: $leaseSeconds, least: $effectSeconds + 1, most: self::DAY);
-    }
+        if ($effectSeconds < 1 || $effectSeconds >= self::DAY) {
+            throw InvalidLimitException::effectOutOfRange();
+        }
 
-    private static function within(string $limit, int $value, int $least, int $most): void
-    {
-        if ($value < $least || $value > $most) {
-            throw InvalidLimitException::outOfRange(limit: $limit, least: $least, most: $most);
+        if ($leaseSeconds <= $effectSeconds || $leaseSeconds > self::DAY) {
+            throw InvalidLimitException::leaseOutOfRange();
         }
     }
 }

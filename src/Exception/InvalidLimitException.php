@@ -9,7 +9,7 @@ use KaririCode\Exception\ConfigurationException;
 /**
  * A limit that is out of its range. It is a mistake of the configuration.
  *
- * Preconditions: built only by its named constructor.
+ * Preconditions: built only by its named constructors.
  *
  * Thread-safety: belongs to the request that threw it.
  *
@@ -41,8 +41,13 @@ final class InvalidLimitException extends ConfigurationException
         parent::__construct(errorCode: AgentCode::InvalidLimit, message: $message);
     }
 
-    public static function outOfRange(string $limit, int $least, int $most): self
+    public static function effectOutOfRange(): self
     {
-        return new self("{$limit} goes from {$least} to {$most}.");
+        return new self('effectSeconds is at least 1 and less than a day.');
+    }
+
+    public static function leaseOutOfRange(): self
+    {
+        return new self('leaseSeconds is longer than effectSeconds and at most a day.');
     }
 }
