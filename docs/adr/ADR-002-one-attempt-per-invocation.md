@@ -83,16 +83,29 @@ The library deletes nothing. The application deletes finished invocations when t
 row is gone, its key is new, and the same request would run the effect a second time. An invocation in `running` or
 `unknown` is never deleted because of its age.
 
-`tenant_key` is the SHA-256 of the tenant id in lowercase hexadecimal digits. The order is the same for one tenant and
-for old rows, evidence first:
+The order is always evidence first. One tenant goes by `tenant_key`, which is the SHA-256 of the tenant id in lowercase
+hexadecimal digits:
 
 ```sql
 DELETE FROM kc_ai_agent_evidence WHERE tenant_key = ?;
 DELETE FROM kc_ai_agent_checkpoint WHERE tenant_key = ?;
 ```
 
-Select a tenant by `tenant_key` and not by `tenant_id`. Some databases compare text without looking at upper and lower
-case, and `acme` would then delete `ACME` too.
+Do not select it by `tenant_id`. Some databases compare text without looking at upper and lower case, and `acme` would
+then delete `ACME` too.
+
+Old invocations go by `ended_at`, in microseconds since 1970. An invocation that did not end has no such time, so these
+statements never reach it:
+
+```sql
+DELETE FROM kc_ai_agent_evidence WHERE EXISTS (
+    SELECT 1 FROM kc_ai_agent_checkpoint AS old
+    WHERE old.tenant_key = kc_ai_agent_evidence.tenant_key
+        AND old.invocation_key = kc_ai_agent_evidence.invocation_key
+        AND old.ended_at < ?
+);
+DELETE FROM kc_ai_agent_checkpoint WHERE ended_at < ?;
+```
 
 ## Consequences
 
