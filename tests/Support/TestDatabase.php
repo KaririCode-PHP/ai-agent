@@ -47,6 +47,17 @@ final readonly class TestDatabase
         return $connection;
     }
 
+    /** A session that gives up at once where a database lets one session write at a time, as SQLite does. */
+    public function impatient(): Connection
+    {
+        $connection = $this->open();
+        if ($this->file !== null) {
+            $connection->executeStatement('PRAGMA busy_timeout = 0');
+        }
+
+        return $connection;
+    }
+
     public function remove(): void
     {
         if ($this->file !== null) {

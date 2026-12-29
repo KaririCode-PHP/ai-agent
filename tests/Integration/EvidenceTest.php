@@ -11,6 +11,7 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use KaririCode\Database\Contract\Connection;
@@ -108,7 +109,7 @@ final class EvidenceTest extends StoreTestCase
     public function aReferenceBelongsToTheFirstInvocation(Closure $firstUse): void
     {
         $firstUse($this);
-        $second = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2'));
+        $second = $this->bring($this->worker(), InvocationState::Unknown, self::anotherPayment());
         $before = $this->kept();
 
         foreach ([true, false] as $happened) {
@@ -133,6 +134,43 @@ final class EvidenceTest extends StoreTestCase
         }];
     }
 
+    /**
+     * A second worker brings the same reference for its own invocation, after each statement that the first worker runs
+     * before it writes. A server lets it in, and it wins; SQLite lets one transaction write at a time, so the first wins.
+     */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('moments')]
+    public function aReferenceProvesOneInvocationWheneverTheSecondWorkerComes(int $statement): void
+    {
+        $first = $this->bring($this->worker(), InvocationState::Unknown);
+        $second = $this->bring($this->worker(), InvocationState::Unknown, self::anotherPayment());
+        $answers = [];
+        $comesIn = new AfterStatement($statement, function () use ($second, &$answers): void {
+            try {
+                $answers['inv-2'] = self::store($this->db->impatient())->reconcile($second, self::evidence('receipt-981'));
+            } catch (QueryException) {
+                $answers['inv-2'] = PersistenceOutcome::Denied;
+            }
+        });
+        $answers['inv-1'] = $this->worker($comesIn)->reconcile($first, self::evidence('receipt-981'));
+
+        $winner = array_search(PersistenceOutcome::Saved, $answers, true);
+        self::assertIsString($winner);
+        self::assertSame([$winner => PersistenceOutcome::Saved], array_filter($answers, static fn(PersistenceOutcome $answer): bool => $answer !== PersistenceOutcome::Denied));
+        self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', $winner === 'inv-1' ? 'inv-2' : 'inv-1')?->state);
+        self::assertSame(hash('sha256', $winner), $this->db->open()->executeQuery('SELECT invocation_key FROM kc_ai_agent_evidence')->fetchOne());
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function moments(): iterable
+    {
+        yield 'after the lock' => [1];
+        yield 'after the record was read' => [2];
+        yield 'after the look at the evidence' => [3];
+        yield 'after the look at what effects returned' => [4];
+    }
+
     #[Test]
     public function theIdThatAnEffectReturnedIsAlsoEvidenceForIt(): void
     {
@@ -141,6 +179,16 @@ final class EvidenceTest extends StoreTestCase
 
         self::assertNotNull($ended);
         self::assertSame(PersistenceOutcome::Replayed, $worker->reconcile($ended, self::evidence('receipt-981')));
+    }
+
+    #[Test]
+    public function anEffectThatHappenedIsStoredEvenWhenItsIdIsUsed(): void
+    {
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($this->bring($this->worker(), InvocationState::Unknown), self::evidence('receipt-981')));
+        $worker = $this->worker();
+        $running = $this->bring($worker, InvocationState::Running, self::anotherPayment());
+
+        self::assertSame(InvocationState::Succeeded, $worker->commit($running, InvocationObservation::CompletionVerified, 'receipt-981')?->state);
     }
 
     #[Test]
@@ -157,7 +205,7 @@ final class EvidenceTest extends StoreTestCase
     public function evidenceEndsOneInvocationAndNoOther(): void
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
-        $neighbour = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2'));
+        $neighbour = $this->bring($this->worker(), InvocationState::Unknown, self::anotherPayment());
         $namesake = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(tenant: 'globex'));
 
         self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
@@ -175,11 +223,11 @@ final class EvidenceTest extends StoreTestCase
     public function aReferenceThatAnotherWorkerUsedAtTheSameMomentIsDenied(bool $isTheReference): void
     {
         $found = self::createStub(Result::class);
-        $found->method('fetchNumeric')->willReturn($isTheReference ? [1] : false);
+        $found->method('fetchOne')->willReturn($isTheReference ? hash('sha256', 'inv-2') : false);
         $connection = self::createStub(Connection::class);
         $connection->method('transactional')->willThrowException($failure = QueryException::uniqueViolation());
         $connection->method('executeQuery')->willReturn($found);
-        $store = new DatabaseCheckpoints(writer: $connection, limits: new InvocationLimits(), now: static fn(): DateTimeImmutable => new DateTimeImmutable('@100'));
+        $store = self::store($connection);
         $unknown = (new Proposal())->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
 
         try {
@@ -245,6 +293,16 @@ final class EvidenceTest extends StoreTestCase
         } catch (QueryException) {
             self::assertEquals($unknown, $this->worker()->load('acme', 'inv-1'));
         }
+    }
+
+    private static function anotherPayment(): Proposal
+    {
+        return new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2');
+    }
+
+    private static function store(Connection $writer): DatabaseCheckpoints
+    {
+        return new DatabaseCheckpoints(writer: $writer, limits: new InvocationLimits(), now: static fn(): DateTimeImmutable => new DateTimeImmutable('@100'));
     }
 
     /** @return array<string, string> what each reference said, and at which second it said so first */

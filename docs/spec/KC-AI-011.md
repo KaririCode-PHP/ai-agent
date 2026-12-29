@@ -44,7 +44,7 @@ another library. Three requirements of this specification are not part of 0.1.0,
 | Invocation id, correlation id, attempt id, person, tenant, action, tool | 1 to 128 characters |
 | Resource | 1 to 512 characters |
 | Idempotency key | 16 to 255 of the characters `A-Z a-z 0-9 . _ ~ -`, the form that `kariricode/mcp` asks for too |
-| Reference of evidence | 1 to 255 characters |
+| Reference: evidence, or an id that the effect returned | 1 to 255 characters |
 
 A text is valid UTF-8 without control characters: one database cuts a text at a NUL, and another one keeps it whole. A
 value of another form MUST be refused before anything is stored.

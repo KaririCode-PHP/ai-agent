@@ -6,8 +6,8 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Process\Child;
-use KaririCode\AI\Agent\Tests\Support\Process\DyingListener;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,7 +27,7 @@ final class CrashTest extends StoreTestCase
             }
 
             $evidence = ReconciliationRecord::happened('receipt-981');
-            $worker = $this->worker(new DyingListener($lastStatement));
+            $worker = $this->worker(new AfterStatement($lastStatement, Child::die(...)));
             $unknown = $this->bring($worker, InvocationState::Unknown);
             self::assertNotNull($evidence);
             $worker->reconcile($unknown, $evidence);
@@ -52,9 +52,9 @@ final class CrashTest extends StoreTestCase
         yield 'after the answer of the policy' => [2, InvocationState::Authorized, InvocationState::CancelledLocal];
         yield 'after the claim' => [3, InvocationState::Running, InvocationState::Unknown];
         yield 'after it wrote that nobody knows' => [4, InvocationState::Unknown, InvocationState::Unknown];
-        foreach (range(5, 11) as $statement) {
+        foreach (range(5, 10) as $statement) {
             yield "in the transaction of the evidence, after statement {$statement}" => [$statement, InvocationState::Unknown, InvocationState::Unknown];
         }
-        yield 'after the evidence' => [12, InvocationState::Succeeded, InvocationState::Succeeded];
+        yield 'after the evidence' => [11, InvocationState::Succeeded, InvocationState::Succeeded];
     }
 }

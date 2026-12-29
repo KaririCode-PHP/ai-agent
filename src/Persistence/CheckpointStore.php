@@ -50,7 +50,7 @@ interface CheckpointStore
      * Writes the next step of an invocation that this worker holds. A claim and
      * evidence are not steps: they have methods of their own.
      *
-     * @param ?string $reference an id that the effect returned, which proves how it ended
+     * @param ?string $reference an id that the effect returned, which proves how it ended: 1 to 255 characters, none of them a control character
      *
      * @phpstan-impure
      */

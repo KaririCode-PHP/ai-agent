@@ -189,12 +189,10 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             return PersistenceOutcome::Conflict;
         }
 
-        if ($this->evidence->belongsToAnother($stored, $evidence)) {
+        $at = ($this->now)();
+        if (!$this->evidence->keep(invocation: $stored, evidence: $evidence, at: $at)) {
             return PersistenceOutcome::Denied;
         }
-
-        $at = ($this->now)();
-        $this->evidence->keep(invocation: $stored, evidence: $evidence, at: $at);
         if ($ended === null) {
             return $evidence->happened === ($stored->state === InvocationState::Succeeded) ? PersistenceOutcome::Replayed : PersistenceOutcome::Conflict;
         }

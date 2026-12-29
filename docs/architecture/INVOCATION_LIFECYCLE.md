@@ -125,6 +125,7 @@ For every final state except `succeeded`, "it did not happen" is what is already
 happen in any of them.
 
 A reference belongs to the first invocation that it was used for: as evidence, or as the id that its effect returned.
-One receipt cannot prove two payments, so the second use is a mistake of the lookup.
+One receipt cannot prove two payments, so the second use is a mistake of the lookup. The end of an effect is stored even
+when another invocation has its id already, because the effect did happen.
 
 An effect that happened does not prove what it cost. Its cost belongs to the ledger of `kariricode/ai-platform`.
