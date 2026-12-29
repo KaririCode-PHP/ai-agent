@@ -44,14 +44,8 @@ final readonly class AuthorizationBinding
             return null;
         }
 
-        return self::restore(actorId: $identity->subject, tenantId: $tenant, target: $target, expiresAt: $expiresAt);
-    }
-
-    /** The binding as a store kept it. Its expiry may have passed, and it says nothing about who is there now. */
-    public static function restore(string $actorId, string $tenantId, InvocationTarget $target, DateTimeImmutable $expiresAt): ?self
-    {
-        return InvocationText::isBounded($actorId, 128) && InvocationText::isBounded($tenantId, 128)
-            ? new self(actorId: $actorId, tenantId: $tenantId, target: $target, expiresAt: $expiresAt)
+        return InvocationText::isBounded($identity->subject, 128) && InvocationText::isBounded($tenant, 128)
+            ? new self(actorId: $identity->subject, tenantId: $tenant, target: $target, expiresAt: $expiresAt)
             : null;
     }
 

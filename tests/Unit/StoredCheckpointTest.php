@@ -8,6 +8,7 @@ use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Integration\Database\StoredCheckpoint;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -40,6 +41,28 @@ final class StoredCheckpointTest extends TestCase
     }
 
     #[Test]
+    public function aRowThatARuleOfTodayWouldRefuseIsStillRead(): void
+    {
+        $old = [
+            'idempotency_key' => 'invoice-42',
+            'actor_id' => str_repeat('a', 129),
+            'target_tool' => "billing\npay",
+        ];
+        self::assertNull(InvocationIdentity::from(invocationId: 'inv-1', correlationId: 'question-7', idempotencyKey: $old['idempotency_key'], attemptId: 'attempt-1'));
+        $columns = [...StoredCheckpoint::proposal((new Proposal())->checkpoint()), ...$old];
+        ksort($columns);
+
+        $record = StoredCheckpoint::restore([
+            ...self::row(),
+            ...$columns,
+            'replay_key' => hash('sha256', $old['idempotency_key']),
+            'binding_hash' => hash('sha256', json_encode(array_map(strval(...), $columns), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)),
+        ]);
+
+        self::assertSame(array_values($old), [$record->identity->idempotencyKey, $record->binding->actorId, $record->binding->target->tool]);
+    }
+
+    #[Test]
     #[Group('fail-closed')]
     #[DataProvider('damages')]
     public function refusesARowThatItDidNotWrite(string $column, mixed $value): void
@@ -61,10 +84,8 @@ final class StoredCheckpointTest extends TestCase
             yield "{$column} is not a number" => [$column, 'three'];
             yield "{$column} is written in another way" => [$column, '03'];
         }
-        yield 'an id that is not one' => ['invocation_id', "inv\n1"];
-        yield 'a person that is not one' => ['actor_id', ''];
-        yield 'a target that is not one' => ['target_tool', ''];
-        yield 'a digest that is not one' => ['arguments_digest', 'abc'];
+        yield 'another id' => ['invocation_id', 'inv-2'];
+        yield 'a person that is not text' => ['actor_id', "\xFF"];
         yield 'a state that does not exist' => ['phase', 'finished'];
         yield 'a reference of another type' => ['reference', 77];
         yield 'another hash' => ['binding_hash', str_repeat('0', 64)];

@@ -98,7 +98,12 @@ final class AuthorizationBindingTest extends TestCase
     #[Test]
     public function anotherExpiryIsNotAnotherRequest(): void
     {
-        $later = AuthorizationBinding::restore(actorId: 'ana', tenantId: 'acme', target: self::target(), expiresAt: new DateTimeImmutable('@900'));
+        $later = AuthorizationBinding::capture(
+            context: new SyntheticContext(new SyntheticIdentity('ana', 'acme')),
+            target: self::target(),
+            expiresAt: new DateTimeImmutable('@900'),
+            at: new DateTimeImmutable('@100'),
+        );
 
         self::assertNotNull($later);
         self::assertTrue(self::approved()->sameRequest($later));

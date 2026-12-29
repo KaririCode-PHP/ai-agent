@@ -12,6 +12,7 @@ use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
 use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\Serializer\Core\CanonicalJson;
+use ReflectionClass;
 
 /**
  * An invocation as a row of kc_ai_agent_checkpoint, and back.
@@ -56,6 +57,9 @@ final class StoredCheckpoint
     }
 
     /**
+     * Builds the values without their rules. The hash says that this library wrote them, and a rule that is stricter
+     * today does not make an old row unreadable (Specification §9.2).
+     *
      * @param array<string, mixed> $row
      *
      * @throws CorruptRecordException
@@ -65,31 +69,26 @@ final class StoredCheckpoint
         $text = static fn(string $column): string => self::text($row[$column] ?? null);
         $number = static fn(string $column): int => self::number($row[$column] ?? null);
 
-        $identity = InvocationIdentity::from(
-            invocationId: $text('invocation_id'),
-            correlationId: $text('correlation_id'),
-            idempotencyKey: $text('idempotency_key'),
-            attemptId: $text('attempt_id'),
-        );
-        $target = InvocationTarget::fromDigest(
-            action: $text('target_action'),
-            resource: $text('target_resource'),
-            tool: $text('target_tool'),
-            argumentsDigest: $text('arguments_digest'),
-        );
-        $binding = $target === null ? null : AuthorizationBinding::restore(
-            actorId: $text('actor_id'),
-            tenantId: $text('tenant_id'),
-            target: $target,
-            expiresAt: self::time($number('expires_at')),
-        );
-        $state = InvocationState::tryFrom($text('phase'));
-        if ($identity === null || $binding === null || $state === null) {
-            throw CorruptRecordException::changedRow();
-        }
-
+        $identity = self::build(InvocationIdentity::class, [
+            'invocationId' => $text('invocation_id'),
+            'correlationId' => $text('correlation_id'),
+            'idempotencyKey' => $text('idempotency_key'),
+            'attemptId' => $text('attempt_id'),
+        ]);
+        $target = self::build(InvocationTarget::class, [
+            'action' => $text('target_action'),
+            'resource' => $text('target_resource'),
+            'tool' => $text('target_tool'),
+            'argumentsDigest' => $text('arguments_digest'),
+        ]);
+        $binding = self::build(AuthorizationBinding::class, [
+            'actorId' => $text('actor_id'),
+            'tenantId' => $text('tenant_id'),
+            'target' => $target,
+            'expiresAt' => self::time($number('expires_at')),
+        ]);
         $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(
-            state: $state,
+            state: InvocationState::tryFrom($text('phase')) ?? throw CorruptRecordException::changedRow(),
             revision: $number('revision'),
             fence: $number('fence'),
             reference: isset($row['reference']) ? $text('reference') : null,
@@ -103,6 +102,25 @@ final class StoredCheckpoint
         return $checkpoint;
     }
 
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     * @param array<string, DateTimeImmutable|InvocationTarget|string> $properties
+     *
+     * @return T
+     */
+    private static function build(string $class, array $properties): object
+    {
+        $type = new ReflectionClass($class);
+        $value = $type->newInstanceWithoutConstructor();
+        foreach ($properties as $name => $content) {
+            $type->getProperty($name)->setRawValue($value, $content);
+        }
+
+        return $value;
+    }
+
     public static function micros(DateTimeImmutable $at): int
     {
         return (int) $at->format('Uu');
@@ -113,9 +131,10 @@ final class StoredCheckpoint
         return DateTimeImmutable::createFromTimestamp(intdiv($micros, 1_000_000))->setMicrosecond($micros % 1_000_000);
     }
 
+    /** The library stores UTF-8 alone, and the hash is not defined over anything else. */
     private static function text(mixed $value): string
     {
-        return \is_string($value) ? $value : throw CorruptRecordException::changedRow();
+        return \is_string($value) && preg_match('//u', $value) === 1 ? $value : throw CorruptRecordException::changedRow();
     }
 
     /** A session can be set to return every number as text. */
