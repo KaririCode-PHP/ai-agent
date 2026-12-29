@@ -284,6 +284,71 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     }
 
     #[Test]
+    public function eachStateKeepsTheTimeWhenItWasReached(): void
+    {
+        $worker = $this->worker();
+        $proposed = $this->bring($worker, InvocationState::Proposed);
+        $this->now = 101;
+        $authorized = $worker->commit($proposed, InvocationObservation::AuthorizationVerified) ?? $proposed;
+        $this->now = 102;
+        $running = $worker->claim($authorized)->running ?? $authorized;
+        $this->now = 103;
+        $unknown = $worker->commit($running, InvocationObservation::OutcomeUncertain) ?? $running;
+        self::assertEquals([100, 101, 102, 103, null], $this->times());
+
+        $this->now = 140;
+        $taken = $this->worker()->takeOver($unknown) ?? $unknown;
+        self::assertEquals([100, 101, 102, 103, null], $this->times());
+
+        $evidence = ReconciliationRecord::resolve(InvocationObservation::ReconciledSuccess, 'receipt-981');
+        self::assertNotNull($evidence);
+        $this->now = 141;
+        self::assertSame(PersistenceOutcome::Saved, $worker->reconcile($taken, $evidence));
+        self::assertEquals([100, 101, 102, 103, 141], $this->times());
+    }
+
+    #[Test]
+    #[DataProvider('finalStates')]
+    public function everyEndHasATime(InvocationState $final): void
+    {
+        $this->bring($this->worker(), $final);
+
+        [$proposed, , , , $ended] = $this->times();
+        self::assertEquals([100, 100], [$proposed, $ended]);
+    }
+
+    #[Test]
+    public function aRowIsEitherHeldOrEnded(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $admin = $this->db->open();
+        foreach (['ended_at = 100', 'lease_until = NULL'] as $half) {
+            try {
+                $admin->executeStatement("UPDATE kc_ai_agent_checkpoint SET {$half}");
+                self::fail("The database accepted {$half} alone.");
+            } catch (QueryException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        self::assertSame(1, $admin->executeStatement('UPDATE kc_ai_agent_checkpoint SET ended_at = 100, lease_until = NULL'));
+    }
+
+    /** @return list<float|int|null> the seconds at which the only invocation was proposed, authorized, running, unknown and ended */
+    private function times(): array
+    {
+        $row = $this->db->open()->executeQuery('SELECT proposed_at, authorized_at, running_at, unknown_at, ended_at FROM kc_ai_agent_checkpoint')->fetchNumeric();
+        self::assertIsArray($row);
+        $seconds = [];
+        foreach ($row as $micros) {
+            self::assertTrue($micros === null || \is_int($micros));
+            $seconds[] = $micros === null ? null : $micros / 1_000_000;
+        }
+
+        return $seconds;
+    }
+
+    #[Test]
     #[Group('fail-closed')]
     #[DataProvider('finalStates')]
     public function aFinalStateNeverChanges(InvocationState $final): void

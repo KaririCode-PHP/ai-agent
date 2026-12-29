@@ -3,7 +3,9 @@
 --
 -- tenant_key, invocation_key and replay_key are the SHA-256 of tenant_id, invocation_id and idempotency_key.
 -- The library looks for them alone, because databases differ in how they compare text.
--- A time is the number of microseconds since 1970 in UTC.
+--
+-- A time is the number of microseconds since 1970 in UTC. A row has the time of each state that it reached, and until
+-- its end the time when the lease of its worker ends.
 --
 -- docs/adr/ADR-002-one-attempt-per-invocation.md says how long to keep a row and how to delete it.
 
@@ -28,8 +30,14 @@ CREATE TABLE kc_ai_agent_checkpoint (
     fence BIGINT NOT NULL CHECK (fence > 0),
     lease_owner CHAR(32) NOT NULL,
     lease_until BIGINT,
+    proposed_at BIGINT NOT NULL,
+    authorized_at BIGINT,
+    running_at BIGINT,
+    unknown_at BIGINT,
+    ended_at BIGINT,
     PRIMARY KEY (tenant_key, invocation_key),
-    UNIQUE (tenant_key, replay_key)
+    UNIQUE (tenant_key, replay_key),
+    CHECK ((lease_until IS NULL) <> (ended_at IS NULL))
 );
 
 CREATE TABLE kc_ai_agent_resolution (
