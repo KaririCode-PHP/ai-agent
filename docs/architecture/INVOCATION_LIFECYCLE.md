@@ -138,7 +138,8 @@ WHERE phase = 'unknown' AND fence > ?;
 ```
 
 What the person finds out goes the same way as all evidence: the authority says it, for example from a table of the
-application where it looks first. One more run of `recover()`, with a higher limit, then ends the invocation.
+application where it looks first. Allow one more pass in `InvocationLimits`, and `recover()` ends the invocation when
+the wait after the last pass is over, which takes a day at most.
 
 A record that is damaged stops the call with an exception that names it. It moves back by a day, so the next call goes
 on with the others.

@@ -27,6 +27,8 @@ use PHPUnit\Framework\Attributes\Test;
 /** What recover() makes of an invocation that another worker left: INVOCATION_LIFECYCLE.md, "Recovery". */
 final class RecoveryTest extends StoreTestCase
 {
+    private const string LIFECYCLE = __DIR__ . '/../../docs/architecture/INVOCATION_LIFECYCLE.md';
+
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('left')]
@@ -90,6 +92,26 @@ final class RecoveryTest extends StoreTestCase
     {
         yield 'the provider finds nothing' => [static fn(): ?ReconciliationRecord => null];
         yield 'the provider is down' => [static fn(): never => throw new \RuntimeException('The provider is down.')];
+    }
+
+    #[Test]
+    public function onePassMoreEndsWhatWaitsForAPerson(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $silent = $this->executor(new CallbackAuthority(static fn(): ?ReconciliationRecord => null));
+        $waiting = [];
+        foreach ([130, 160, 220, 340, 579] as $this->now) {
+            $silent->recover(10);
+            $waiting[] = $this->waitingForAPerson();
+        }
+        self::assertSame([[], [], [], ['inv-1'], ['inv-1']], $waiting);
+
+        $executor = $this->executor(self::paid(), $this->store($this->db->open(), reconciliations: 5));
+        self::assertSame(0, $executor->recover(10));
+        $this->now = 580;
+        self::assertSame(1, $executor->recover(10));
+        self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-1')?->state);
+        self::assertSame([], $this->waitingForAPerson());
     }
 
     #[Test]
@@ -205,6 +227,14 @@ final class RecoveryTest extends StoreTestCase
             $admin->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_checkpoint');
         }
         self::assertSame(0, $executor->recover(10));
+    }
+
+    /** @return list<mixed> what the query of INVOCATION_LIFECYCLE.md finds, as a person copies it, after four passes */
+    private function waitingForAPerson(): array
+    {
+        self::assertSame(1, preg_match_all('/^```sql\n(.+?);\n```$/ms', (string) file_get_contents(self::LIFECYCLE), $examples));
+
+        return array_column($this->db->open()->executeQuery($examples[1][0] ?? '', [4])->fetchAllAssociative(), 'invocation_id');
     }
 
     private static function paid(): CallbackAuthority

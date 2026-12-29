@@ -45,11 +45,11 @@ abstract class StoreTestCase extends TestCase
         return $this->store($this->db->open($listener));
     }
 
-    final protected function store(Connection $session): DatabaseCheckpoints
+    final protected function store(Connection $session, int $reconciliations = 4): DatabaseCheckpoints
     {
         return new DatabaseCheckpoints(
             writer: $session,
-            limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30, reconciliations: 4),
+            limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30, reconciliations: $reconciliations),
             now: fn(): DateTimeImmutable => ($this->clock)(),
         );
     }
