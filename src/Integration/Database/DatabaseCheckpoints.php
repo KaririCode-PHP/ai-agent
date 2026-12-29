@@ -323,12 +323,13 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
 
     /**
      * The connection counts only what was begun through it. The session knows the rest: a BEGIN that ran as a statement,
-     * a transaction of the PDO handle, and MySQL with autocommit off, where a statement begins one by itself.
+     * a transaction of the PDO handle, and MySQL with autocommit off, where a statement begins one by itself. PDO says
+     * the same of a PostgreSQL session that was lost. That one answers no ping, and the next statement tells the reason.
      */
     private function refuseOpenTransaction(): void
     {
         $session = $this->writer->nativeConnection();
-        if ($this->writer->isTransactionActive() || ($session instanceof \PDO && $session->inTransaction())) {
+        if ($this->writer->isTransactionActive() || ($session instanceof \PDO && $session->inTransaction() && $this->writer->ping())) {
             throw OpenTransactionException::beforeAWrite();
         }
     }

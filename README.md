@@ -339,6 +339,8 @@ Know these as well:
 - The store needs a connection to the primary server, with autocommit on and without an open transaction. So your own
   rows and the invocation never commit together. When the effect is only a row in your own database,
   [`kariricode/idempotency`](https://github.com/KaririCode-PHP/idempotency) is the better choice.
+- A connection that the server has closed does not come back. `execute()` then answers `Unavailable` each time, and
+  `recover()` throws what the database said. Build the connection, the store and the executor again.
 - The clocks of all workers have to agree. With the default limits, one that is more than 30 seconds ahead can take over
   an effect that still runs. It does not run it again, but the outcome is unknown then.
 - The tenant is the claim `tenant_id` of the person. You cannot choose another name.

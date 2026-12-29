@@ -28,6 +28,7 @@ use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
 use KaririCode\Database\Contract\Connection;
+use KaririCode\Database\Exception\ConnectionException;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -707,6 +708,23 @@ final class ExecutionTest extends StoreTestCase
         } catch (OpenTransactionException) {
             self::assertSame([], $this->payments);
         }
+    }
+
+    /** PDO calls a PostgreSQL session that was lost a transaction too. Nobody can end that one, so it is a failure of the store. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aLostSessionIsAFailureAndNoOpenTransaction(): void
+    {
+        $session = $this->db->open();
+        $session->executeStatement('BEGIN');
+        $lost = self::createStub(Connection::class);
+        $lost->method('nativeConnection')->willReturn($session->nativeConnection());
+        $lost->method('ping')->willReturn(false);
+        $lost->method('insert')->willThrowException(ConnectionException::connectionLost());
+
+        self::assertEquals(new ExecutionResult(ExecutionReason::Unavailable, failure: ConnectionException::connectionLost()), $this->execute(worker: $this->store($lost)));
+        self::assertSame([], $this->payments);
+        $this->assertReported(Disruption::CheckFailed, ConnectionException::class);
     }
 
     /** @return iterable<string, array{Closure(Connection): mixed}> */

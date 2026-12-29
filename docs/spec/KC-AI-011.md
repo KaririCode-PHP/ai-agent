@@ -90,7 +90,7 @@ maintainer decides it.
 
 | Principle | Where it is |
 | --- | --- |
-| P1, immutable state | Every value, answer and event is `final readonly`. An invocation changes only by one conditional `UPDATE`, which names the revision and the fence that the worker saw |
+| P1, immutable state | Every value, answer and event is `final readonly`. A worker changes an invocation by one conditional `UPDATE`, which names the revision and the fence that it saw. Evidence ends one in a transaction that locks the row first |
 | P2, a pipeline that runs in one request | `execute()` stores, asks, claims, asks again, runs and records, in this order and in one call |
 | P3, rules that follow the numbers | Not here; level 1 only recommends it. The limits are values that the application sets |
 | P4, independence of protocols | The policy, the store and the authority are interfaces, and the values know no database. SQL is only in `src/Integration` |

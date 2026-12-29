@@ -37,7 +37,8 @@ idempotency key and a new authorization, and the application decides it. The lib
 ### One row
 
 One row holds what was approved, the state, and the worker that holds the invocation until its lease ends. Each change
-is one write that names the revision and the fence that the writer saw, so of two writers one wins.
+of a worker is one write that names the revision and the fence that it saw, so of two writers one wins. Evidence is
+written in a transaction that locks the row first.
 
 The change to `running` is the claim of the dispatch. It is the last write before the effect, and only its winner may
 run the effect. There is no separate intent.
