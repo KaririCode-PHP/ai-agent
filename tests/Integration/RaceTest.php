@@ -33,15 +33,34 @@ final class RaceTest extends StoreTestCase
     #[Test]
     public function oneWorkerTakesOver(): void
     {
-        $running = $this->bring($this->worker(), InvocationState::Running);
+        $this->bring($this->worker(), InvocationState::Running);
         $this->now = 130;
 
-        self::assertOneOf('unknown', 'refused', Race::run(self::WORKERS, function () use ($running): Closure {
+        self::assertOneOf('unknown', 'nothing left', Race::run(self::WORKERS, function (): Closure {
             $worker = $this->worker();
 
-            return static fn(): string => $worker->takeOver($running)->state->value ?? 'refused';
+            return static fn(): string => $worker->takeOver()->state->value ?? 'nothing left';
         }));
         self::assertSame(2, $this->worker()->load('acme', 'inv-1')?->fence);
+    }
+
+    #[Test]
+    public function eachWorkerTakesAnInvocationOfItsOwn(): void
+    {
+        $left = [];
+        for ($number = 0; $number < self::WORKERS; ++$number) {
+            $left[] = $this->bring($this->worker(), InvocationState::Running, Proposal::number($number))->identity->invocationId;
+        }
+        $this->now = 130;
+        $taken = Race::run(self::WORKERS, function (): Closure {
+            $worker = $this->worker();
+
+            return static fn(): string => $worker->takeOver()->identity->invocationId ?? 'nothing left';
+        });
+        sort($left);
+        sort($taken);
+
+        self::assertSame($left, $taken);
     }
 
     #[Test]

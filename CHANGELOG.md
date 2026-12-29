@@ -19,6 +19,8 @@ The first release.
   dispatch. It needs `kariricode/database`, which is optional.
 - The same request under the same key gets the state of the invocation that holds the key. Another request under that key
   is a conflict, and so is an invocation id or an attempt id that is used.
+- `InvocationLimits` says how long an effect may take, how long a worker keeps an invocation, and how often recovery
+  asks for evidence before the invocation waits for a person.
 - A row holds what another process needs to go on after a crash, the time of each state, and a reference to what proves
   the end. It never holds the arguments, the result of the effect or the text of a failure.
 - An outcome that nobody knows stays `unknown` until evidence ends it. Evidence that comes later is kept and changes no

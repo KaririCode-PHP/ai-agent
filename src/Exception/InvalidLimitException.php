@@ -50,4 +50,9 @@ final class InvalidLimitException extends ConfigurationException
     {
         return new self('leaseSeconds is longer than effectSeconds and at most a day.');
     }
+
+    public static function reconciliationsOutOfRange(): self
+    {
+        return new self('reconciliations is at least 1 and at most 100.');
+    }
 }

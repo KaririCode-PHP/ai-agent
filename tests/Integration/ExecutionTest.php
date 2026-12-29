@@ -316,10 +316,7 @@ final class ExecutionTest extends StoreTestCase
     private function takeOver(): void
     {
         $this->now = 130;
-        $worker = $this->worker();
-        $left = $worker->load('acme', 'inv-1');
-        self::assertNotNull($left);
-        self::assertNotNull($worker->takeOver($left));
+        self::assertNotNull($this->worker()->takeOver());
     }
 
     /** @param Closure(): EffectOutcome $effect */

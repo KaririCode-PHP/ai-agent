@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\CheckpointStore;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
 use KaririCode\AI\Agent\ValueObject\Dispatch;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
@@ -57,10 +58,10 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             ...StoredCheckpoint::keys($proposed),
             ...StoredCheckpoint::proposal($proposed),
             'phase' => InvocationState::Proposed->value,
-            'revision' => 0,
-            'fence' => 1,
+            'revision' => $proposed->revision,
+            'fence' => $proposed->fence,
             'lease_owner' => $this->owner,
-            'lease_until' => $this->leaseFrom($at),
+            'lease_until' => $this->leaseFrom($at, $proposed->fence),
             'proposed_at' => StoredCheckpoint::micros($at),
         ];
         try {
@@ -146,12 +147,40 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     }
 
     #[\Override]
-    public function takeOver(InvocationCheckpoint $left): ?InvocationCheckpoint
+    public function takeOver(): ?InvocationCheckpoint
     {
         $this->refuseOpenTransaction();
-        $taken = $left->takenOver();
+        do {
+            $at = ($this->now)();
+            $left = $this->waiting($at);
+            $taken = $left?->takenOver();
+            // When another worker took it first, it does not wait any more, and the next one comes.
+        } while ($left !== null && $taken !== null && !$this->replace(from: $left, to: $taken, at: $at));
 
-        return $taken !== null && $this->replace(from: $left, to: $taken, at: ($this->now)()) ? $taken : null;
+        return $taken;
+    }
+
+    /** The invocation whose lease ended first, unless recovery has asked for evidence as often as it may. */
+    private function waiting(DateTimeImmutable $at): ?InvocationCheckpoint
+    {
+        $conditions = [StoredCheckpoint::micros($at), $this->limits->reconciliations];
+        $row = $this->writer->executeQuery(
+            'SELECT * FROM kc_ai_agent_checkpoint WHERE lease_until <= ? AND fence <= ? ORDER BY lease_until LIMIT 1',
+            $conditions,
+            self::types($conditions),
+        )->fetchAssociative();
+
+        try {
+            return $row === false ? null : StoredCheckpoint::restore($row);
+        } catch (CorruptRecordException $damaged) {
+            // It would come first every time, and nobody would get to the others.
+            $this->execute(
+                'UPDATE kc_ai_agent_checkpoint SET lease_until = ? WHERE tenant_key = ? AND invocation_key = ?',
+                [StoredCheckpoint::micros($at->modify('+1 day')), $damaged->tenantKey, $damaged->invocationKey],
+            );
+
+            throw $damaged;
+        }
     }
 
     #[\Override]
@@ -239,7 +268,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             'reference' => $to->reference,
             'reference_key' => $to->reference === null ? null : hash('sha256', $to->reference),
             'lease_owner' => $this->owner,
-            'lease_until' => $ends ? null : $this->leaseFrom($at),
+            'lease_until' => $ends ? null : $this->leaseFrom($at, $to->fence),
             ...($from->state === $to->state ? [] : [$reached => StoredCheckpoint::micros($at)]),
         ];
     }
@@ -270,8 +299,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         );
     }
 
-    private function leaseFrom(DateTimeImmutable $at): int
+    private function leaseFrom(DateTimeImmutable $at, int $fence): int
     {
-        return StoredCheckpoint::micros($at->modify("+{$this->limits->leaseSeconds} seconds"));
+        return StoredCheckpoint::micros($at->modify("+{$this->limits->leaseSecondsOf($fence)} seconds"));
     }
 }

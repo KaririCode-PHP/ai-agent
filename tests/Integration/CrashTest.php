@@ -35,11 +35,8 @@ final class CrashTest extends StoreTestCase
         $this->now = 5_000;   // the lease ended, and the authorization expired
 
         $worker = $this->worker();
-        $left = $worker->load('acme', 'inv-1');
-        self::assertSame($stored, $left?->state);
-        if ($left !== null) {
-            $worker->takeOver($left);
-        }
+        self::assertSame($stored, $worker->load('acme', 'inv-1')?->state);
+        $worker->takeOver();
         self::assertSame($end, $worker->load('acme', 'inv-1')?->state);
         self::assertEquals($end === InvocationState::Succeeded ? 1 : 0, $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_evidence')->fetchOne());
     }

@@ -17,7 +17,7 @@ use KaririCode\Database\Contract\Connection;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 
-/** Workers of one database that share a clock. An effect may take 20 seconds, and a lease is 30 long. */
+/** Workers of one database that share a clock. An effect may take 20 seconds, a lease is 30 long, and recovery asks 4 times. */
 abstract class StoreTestCase extends TestCase
 {
     protected int $now = 100;
@@ -49,7 +49,7 @@ abstract class StoreTestCase extends TestCase
     {
         return new DatabaseCheckpoints(
             writer: $session,
-            limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30),
+            limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30, reconciliations: 4),
             now: fn(): DateTimeImmutable => ($this->clock)(),
         );
     }

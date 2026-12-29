@@ -46,7 +46,7 @@ final class EvidenceTest extends StoreTestCase
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
         $this->now = 130;
-        self::assertNotNull($this->worker()->takeOver($unknown));
+        self::assertNotNull($this->worker()->takeOver());
 
         self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
     }

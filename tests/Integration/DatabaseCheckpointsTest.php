@@ -11,6 +11,7 @@ use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
@@ -133,7 +134,6 @@ final class DatabaseCheckpointsTest extends StoreTestCase
 
         self::assertNotNull($authorized);
         self::assertNull($worker->commit($proposed, InvocationState::Denied));
-        self::assertNull($worker->takeOver($proposed));
         self::assertEquals($authorized, $worker->load('acme', 'inv-1'));
     }
 
@@ -207,7 +207,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $held = $this->bring($this->worker(), $left);
         $this->now = 130;
         $worker = $this->worker();
-        $next = $worker->takeOver($held);
+        $next = $worker->takeOver();
 
         self::assertSame($taken, $next?->state);
         self::assertSame([$held->revision + 1, $held->fence + 1], [$next->revision, $next->fence]);
@@ -227,13 +227,13 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     #[Group('fail-closed')]
     public function nobodyTakesOverBeforeTheLeaseEnds(): void
     {
-        $held = $this->bring($this->worker(), InvocationState::Running);
+        $this->bring($this->worker(), InvocationState::Running);
         $this->now = 129;
-        self::assertNull($this->worker()->takeOver($held));
+        self::assertNull($this->worker()->takeOver());
 
         $this->now = 130;
-        self::assertNotNull($this->worker()->takeOver($held));
-        self::assertNull($this->worker()->takeOver($held));
+        self::assertNotNull($this->worker()->takeOver());
+        self::assertNull($this->worker()->takeOver());
     }
 
     #[Test]
@@ -245,27 +245,90 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $authorized = $holder->commit($proposed, InvocationState::Authorized);
         self::assertNotNull($authorized);
         $this->now = 150;
-        $running = $holder->claim($authorized)?->running;
-        self::assertNotNull($running);
+        self::assertNotNull($holder->claim($authorized));
         $this->now = 179;
-        self::assertNull($this->worker()->takeOver($running));
+        self::assertNull($this->worker()->takeOver());
 
         $this->now = 180;
-        self::assertNotNull($this->worker()->takeOver($running));
+        self::assertNotNull($this->worker()->takeOver());
     }
 
     #[Test]
-    public function aWorkerThatTookOverHoldsTheInvocationForALease(): void
+    #[DataProvider('open')]
+    public function anUnknownInvocationIsTakenAgainAfterLongerAndLongerWaitsUntilTheLimit(InvocationState $left): void
     {
-        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
-        $this->now = 130;
-        $taken = $this->worker()->takeOver($unknown);
-        self::assertNotNull($taken);
-        $this->now = 159;
-        self::assertNull($this->worker()->takeOver($taken));
+        $this->bring($this->worker(), $left);
+        $taken = [];
+        for ($this->now = 100; $this->now <= 10_000; $this->now += 10) {
+            $fence = $this->worker()->takeOver()?->fence;
+            if ($fence !== null) {
+                $taken[$this->now] = $fence;
+            }
+        }
 
-        $this->now = 160;
-        self::assertSame(3, $this->worker()->takeOver($taken)?->fence);
+        self::assertSame([130 => 2, 160 => 3, 220 => 4, 340 => 5], $taken);
+        self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', 'inv-1')?->state);
+    }
+
+    /** @return iterable<string, array{InvocationState}> */
+    public static function open(): iterable
+    {
+        yield 'its worker died' => [InvocationState::Running];
+        yield 'its effect did not know' => [InvocationState::Unknown];
+    }
+
+    #[Test]
+    public function theInvocationThatWaitsLongestIsTakenFirst(): void
+    {
+        foreach ([3 => 120, 1 => 100, 2 => 110] as $number => $second) {
+            $this->now = $second;
+            $this->bring($this->worker(), InvocationState::Running, Proposal::number($number));
+        }
+        $this->now = 145;
+        $worker = $this->worker();
+
+        self::assertSame(['inv-1', 'inv-2', null], array_map(static fn(): ?string => $worker->takeOver()?->identity->invocationId, [1, 2, 3]));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aWorkerThatComesSecondTakesTheNextInvocation(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(1));
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(2));
+        $this->now = 130;
+        $first = null;
+        $comesFirst = new AfterStatement(1, function () use (&$first): void {
+            $first = $this->worker()->takeOver()?->identity->invocationId;
+        });
+        $second = $this->worker($comesFirst)->takeOver()?->identity->invocationId;
+
+        $both = [$first, $second];
+        sort($both);
+        self::assertSame(['inv-1', 'inv-2'], $both);
+        self::assertNull($this->worker()->takeOver());
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aDamagedRowIsReportedOnceADayAndStopsNoOther(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(1));
+        $this->now = 101;
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(2));
+        $this->db->open()->executeStatement("UPDATE kc_ai_agent_checkpoint SET actor_id = 'eve' WHERE invocation_id = 'inv-1'");
+        $worker = $this->worker();
+        $answers = [];
+        foreach ([140, 140, 140, 140 + 86_399, 140 + 86_399, 140 + 86_400] as $this->now) {
+            try {
+                $answers[] = $worker->takeOver()?->identity->invocationId;
+            } catch (CorruptRecordException $damaged) {
+                self::assertSame(hash('sha256', 'inv-1'), $damaged->invocationKey);
+                $answers[] = 'damaged';
+            }
+        }
+
+        self::assertSame(['damaged', 'inv-2', null, 'inv-2', null, 'damaged'], $answers);
     }
 
     #[Test]
@@ -289,11 +352,12 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $this->now = 102;
         $running = $worker->claim($authorized)->running ?? $authorized;
         $this->now = 103;
-        $unknown = $worker->commit($running, InvocationState::Unknown) ?? $running;
+        self::assertNotNull($worker->commit($running, InvocationState::Unknown));
         self::assertEquals([100, 101, 102, 103, null], $this->times());
 
         $this->now = 140;
-        $taken = $this->worker()->takeOver($unknown) ?? $unknown;
+        $taken = $this->worker()->takeOver();
+        self::assertNotNull($taken);
         self::assertEquals([100, 101, 102, 103, null], $this->times());
 
         $evidence = ReconciliationRecord::happened('receipt-981');
@@ -355,7 +419,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         self::assertNotNull($evidence);
         $this->now = 1_000_000;
 
-        self::assertNull($worker->takeOver($held));
+        self::assertNull($worker->takeOver());
         self::assertNull($worker->claim($held));
         foreach (InvocationState::cases() as $next) {
             self::assertNull($worker->commit($held, $next));
@@ -394,7 +458,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         yield 'register' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store): mixed => $store->register((new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2'))->checkpoint())];
         yield 'commit' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->commit($held, InvocationState::Authorized)];
         yield 'claim' => [InvocationState::Authorized, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->claim($held)];
-        yield 'take over' => [InvocationState::Running, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->takeOver($held)];
+        yield 'take over' => [InvocationState::Running, static fn(DatabaseCheckpoints $store): mixed => $store->takeOver()];
         yield 'reconcile' => [InvocationState::Unknown, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->reconcile($held, $evidence)];
     }
 
@@ -411,7 +475,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
             static fn(): mixed => $worker->register((new Proposal(invocation: 'inv-2'))->checkpoint()),
             static fn(): mixed => $worker->commit($authorized, InvocationState::CancelledLocal),
             static fn(): mixed => $worker->claim($authorized),
-            static fn(): mixed => $worker->takeOver($authorized),
+            static fn(): mixed => $worker->takeOver(),
         ] as $write) {
             try {
                 $write();

@@ -21,7 +21,7 @@ final class DispatchOwnershipTest extends StoreTestCase
         $running = $this->bring($this->worker(), InvocationState::Running);
         $this->now = 130;
         $worker = $this->worker();
-        $unknown = $worker->takeOver($running);
+        $unknown = $worker->takeOver();
 
         self::assertNotNull($unknown);
         self::assertNull($worker->commit($running, $end));
@@ -49,7 +49,7 @@ final class DispatchOwnershipTest extends StoreTestCase
         $claimant = $this->worker();
         $running = $this->bring($claimant, InvocationState::Running);
         $this->now = 130;
-        self::assertNotNull($this->worker()->takeOver($running));
+        self::assertNotNull($this->worker()->takeOver());
 
         self::assertNull($claimant->commit($running, $end));
         self::assertSame(InvocationState::Unknown, $claimant->load('acme', 'inv-1')?->state);
@@ -96,9 +96,8 @@ final class DispatchOwnershipTest extends StoreTestCase
 
                 return static function () use ($worker, $round): string {
                     usleep(200 * $round);   // a little later in each round, so that both workers come first sometimes
-                    $left = $worker->load('acme', 'inv-1');
 
-                    return ($left === null ? null : $worker->takeOver($left))->state->value ?? 'refused';
+                    return $worker->takeOver()->state->value ?? 'refused';
                 };
             });
 

@@ -6,6 +6,7 @@ namespace KaririCode\AI\Agent\Contract;
 
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\ValueObject\Dispatch;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
@@ -67,12 +68,16 @@ interface CheckpointStore
     public function claim(InvocationCheckpoint $authorized): ?Dispatch;
 
     /**
-     * Takes over what another worker left, after its lease. What was not
-     * claimed ends as not sent; what was claimed becomes unknown.
+     * Takes over what another worker left, after its lease: the invocation that
+     * waits longest. What was not claimed ends as not sent; what was claimed
+     * becomes unknown. Each time is one pass, and after the last pass nobody
+     * takes the invocation any more. Null means that nothing is left for now.
      *
      * @phpstan-impure
+     *
+     * @throws CorruptRecordException the next one is damaged; it moves back, and a later call goes on with the others
      */
-    public function takeOver(InvocationCheckpoint $left): ?InvocationCheckpoint;
+    public function takeOver(): ?InvocationCheckpoint;
 
     /**
      * Ends an unknown invocation with evidence. It does not matter which worker

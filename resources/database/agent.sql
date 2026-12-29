@@ -6,7 +6,8 @@
 -- compare text.
 --
 -- A time is the number of microseconds since 1970 in UTC. A row has the time of each state that it reached, and until
--- its end the time when the lease of its worker ends.
+-- its end the time when the lease of its worker ends. fence is 1 for the worker that stored the request, and each worker
+-- that takes the invocation over raises it by one.
 --
 -- docs/adr/ADR-002-one-attempt-per-invocation.md says how long to keep a row and how to delete it.
 
@@ -46,6 +47,9 @@ CREATE TABLE kc_ai_agent_checkpoint (
 );
 
 CREATE INDEX kc_ai_agent_checkpoint_reference ON kc_ai_agent_checkpoint (tenant_key, reference_key);
+
+-- Recovery looks for the invocation whose lease ended first, and passes over those that wait for a person.
+CREATE INDEX kc_ai_agent_checkpoint_lease ON kc_ai_agent_checkpoint (lease_until, fence);
 
 -- What the references said about an invocation whose outcome was unknown, also what contradicts its end. The times are
 -- those when a reference said for the first time that the effect happened, and that it did not.
