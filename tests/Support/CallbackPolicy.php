@@ -6,8 +6,8 @@ namespace KaririCode\AI\Agent\Tests\Support;
 
 use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
-use KaririCode\AI\Agent\Invocation\AuthorizationPolicy;
+use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
 
 /** A policy that answers what the test says, and counts how often it was asked. */
 final class CallbackPolicy implements AuthorizationPolicy

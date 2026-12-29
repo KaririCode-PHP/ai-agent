@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Integration\Database;
 
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
-use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
-use KaririCode\AI\Agent\Invocation\InvocationIdentity;
-use KaririCode\AI\Agent\Invocation\InvocationTarget;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\Serializer\Core\CanonicalJson;
 
 /**

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\Core;
 
 /**
  * The form of the texts that an invocation is made of (KC-AI-011, "Form of the values").

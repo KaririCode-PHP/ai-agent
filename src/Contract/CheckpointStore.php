@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Persistence;
+namespace KaririCode\AI\Agent\Contract;
 
-use KaririCode\AI\Agent\Invocation\Dispatch;
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
-use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\PersistenceOutcome;
+use KaririCode\AI\Agent\ValueObject\Dispatch;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 
 /**
  * Keeps invocations. One store is one worker.

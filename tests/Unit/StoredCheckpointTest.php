@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Unit;
 
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Integration\Database\StoredCheckpoint;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;

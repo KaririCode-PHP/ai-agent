@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Persistence;
+namespace KaririCode\AI\Agent\Enum;
 
 /**
  * What a store did with a proposal or with evidence.

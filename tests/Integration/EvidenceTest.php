@@ -6,14 +6,14 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
-use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
-use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Contract\Result;
 use KaririCode\Database\Exception\QueryException;

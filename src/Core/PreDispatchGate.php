@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\Core;
 
 use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Persistence\CheckpointStore;
+use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+use KaririCode\AI\Agent\Contract\CheckpointStore;
+use KaririCode\AI\Agent\Enum\PreDispatchDecision;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 
 /**
  * Decides immediately before an effect whether it may run.

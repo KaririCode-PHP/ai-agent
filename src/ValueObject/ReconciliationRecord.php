@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Persistence;
+namespace KaririCode\AI\Agent\ValueObject;
 
-use KaririCode\AI\Agent\Invocation\InvocationText;
+use KaririCode\AI\Agent\Core\InvocationText;
 
 /**
  * Evidence about an effect whose outcome nobody knew: what the provider says, and where it can be asked again.
@@ -22,7 +22,7 @@ use KaririCode\AI\Agent\Invocation\InvocationText;
  * Example:
  *
  * ```php
- * use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+ * use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
  *
  * $paid = ReconciliationRecord::happened('receipt-981');
  * assert($paid?->happened === true && $paid->reference === 'receipt-981');

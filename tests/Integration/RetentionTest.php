@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use PHPUnit\Framework\Attributes\Test;
 
 /** Runs the statements that ADR-002 shows under "How long, and how to delete", as an application copies them. */

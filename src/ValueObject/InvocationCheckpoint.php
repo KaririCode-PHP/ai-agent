@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\ValueObject;
 
-use KaririCode\AI\Agent\Lifecycle\InvocationLifecycle;
-use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\Core\InvocationLifecycle;
+use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
 
 /**
  * One invocation as a worker knows it: what was proposed, and its state.

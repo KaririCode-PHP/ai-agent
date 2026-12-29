@@ -6,11 +6,11 @@ namespace KaririCode\AI\Agent\Tests\Support;
 
 use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
-use KaririCode\AI\Agent\Invocation\InvocationIdentity;
-use KaririCode\AI\Agent\Invocation\InvocationRecheck;
-use KaririCode\AI\Agent\Invocation\InvocationTarget;
+use KaririCode\AI\Agent\Core\InvocationRecheck;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 
 /** What the tests propose: ana of acme pays invoice 42. Nobody is a real person, and nothing is paid. */
 final readonly class Proposal

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Lifecycle;
+namespace KaririCode\AI\Agent\Enum;
 
 /**
  * A fact about an invocation that its worker established. A case names the

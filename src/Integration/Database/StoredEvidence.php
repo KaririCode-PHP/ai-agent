@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Integration\Database;
 
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Enum\ParameterType;
 

@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\ValueObject;
 
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Core\InvocationText;
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
 

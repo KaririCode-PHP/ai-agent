@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Unit;
 
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
-use KaririCode\AI\Agent\Invocation\InvocationTarget;
 use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\Contract\Security\Identity;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;

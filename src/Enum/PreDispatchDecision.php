@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\Enum;
 
 /**
  * What the gate decided. Only Authorized lets the effect run, and only once.

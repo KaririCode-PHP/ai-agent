@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\ValueObject;
 
 use DateTimeImmutable;
 

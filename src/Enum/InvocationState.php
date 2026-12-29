@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Lifecycle;
+namespace KaririCode\AI\Agent\Enum;
 
 /**
  * The nine values of the invocation wire contract.

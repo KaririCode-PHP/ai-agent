@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\ValueObject;
+
+use KaririCode\AI\Agent\Core\InvocationText;
 
 /** Stable invocation, correlation, tenant-scoped key and attempt identifiers. @internal */
 final readonly class InvocationIdentity

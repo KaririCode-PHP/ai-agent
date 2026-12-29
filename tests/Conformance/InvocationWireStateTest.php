@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Conformance;
 
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 

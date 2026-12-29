@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Persistence;
+namespace KaririCode\AI\Agent\Contract;
 
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 
 /**
  * Asks the provider what happened to a call whose outcome nobody knows.

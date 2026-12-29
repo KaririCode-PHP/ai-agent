@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\Process\Child;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;

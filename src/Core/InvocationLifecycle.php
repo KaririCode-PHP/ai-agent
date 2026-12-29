@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Lifecycle;
+namespace KaririCode\AI\Agent\Core;
+
+use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
 
 /**
  * Which state follows a fact. Null refuses the fact in that state. The answer

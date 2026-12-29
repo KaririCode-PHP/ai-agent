@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\Contract;
 
 use DateTimeImmutable;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
 
 /**
  * Live policy and revocation port evaluated immediately before an effect dispatch (AI-004).
@@ -23,9 +24,9 @@ use DateTimeImmutable;
  * Example:
  *
  * ```php
- * use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
- * use KaririCode\AI\Agent\Invocation\AuthorizationPolicy;
- * use KaririCode\AI\Agent\Invocation\InvocationTarget;
+ * use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+ * use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+ * use KaririCode\AI\Agent\ValueObject\InvocationTarget;
  * use KaririCode\Contract\Context\ContextStorage;
  * use KaririCode\Contract\Security\Identity;
  *

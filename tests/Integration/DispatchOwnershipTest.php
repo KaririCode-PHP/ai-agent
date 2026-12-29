@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Invocation\PreDispatchDecision;
-use KaririCode\AI\Agent\Invocation\PreDispatchGate;
-use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\Core\PreDispatchGate;
+use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Enum\PreDispatchDecision;
 use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
 use KaririCode\AI\Agent\Tests\Support\Process\Race;
 use KaririCode\AI\Agent\Tests\Support\Proposal;

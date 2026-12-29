@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\Core;
 
 use Closure;
 use DateTimeImmutable;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\Contract\Context\ContextStorage;
 
 /**

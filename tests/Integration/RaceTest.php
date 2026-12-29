@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
-use KaririCode\AI\Agent\Lifecycle\InvocationState;
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Tests\Support\Process\Race;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 

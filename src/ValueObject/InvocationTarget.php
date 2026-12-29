@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Invocation;
+namespace KaririCode\AI\Agent\ValueObject;
+
+use KaririCode\AI\Agent\Core\InvocationText;
 
 /**
  * The semantic target of one invocation. The digest is supplied by the trusted

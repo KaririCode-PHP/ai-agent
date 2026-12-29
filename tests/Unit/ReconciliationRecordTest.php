@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Unit;
 
-use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
