@@ -59,3 +59,6 @@ CREATE TABLE kc_ai_agent_evidence (
     PRIMARY KEY (tenant_key, reference_key),
     FOREIGN KEY (tenant_key, invocation_key) REFERENCES kc_ai_agent_checkpoint (tenant_key, invocation_key)
 );
+
+-- Whoever deletes an invocation makes the database look for its evidence.
+CREATE INDEX kc_ai_agent_evidence_invocation ON kc_ai_agent_evidence (tenant_key, invocation_key);
