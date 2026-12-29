@@ -11,6 +11,7 @@ use KaririCode\Exception\RuntimeException;
  *
  * Nobody can say any more what was approved, so the library neither runs nor
  * ends the invocation. Calling again does not help: a person has to look at the row.
+ * $tenantKey and $invocationKey are its columns tenant_key and invocation_key.
  *
  * Preconditions: built only by its named constructor.
  *
@@ -24,7 +25,10 @@ use KaririCode\Exception\RuntimeException;
  * use KaririCode\AI\Agent\Exception\AgentCode;
  * use KaririCode\AI\Agent\Exception\CorruptRecordException;
  *
- * assert(CorruptRecordException::changedRow()->errorCode === AgentCode::CorruptRecord);
+ * $damaged = CorruptRecordException::changedRow(hash('sha256', 'acme'), hash('sha256', 'inv-1'));
+ *
+ * assert($damaged->errorCode === AgentCode::CorruptRecord);
+ * assert($damaged->invocationKey === hash('sha256', 'inv-1'));
  * ```
  *
  * References: KC-AI-011-R03; ADR-002.
@@ -33,13 +37,20 @@ use KaririCode\Exception\RuntimeException;
  */
 final class CorruptRecordException extends RuntimeException
 {
-    private function __construct(string $message)
-    {
+    private function __construct(
+        string $message,
+        public readonly string $tenantKey,
+        public readonly string $invocationKey,
+    ) {
         parent::__construct(errorCode: AgentCode::CorruptRecord, message: $message);
     }
 
-    public static function changedRow(): self
+    public static function changedRow(string $tenantKey, string $invocationKey): self
     {
-        return new self('A row of kc_ai_agent_checkpoint is not the one that this library wrote.');
+        return new self(
+            message: 'A row of kc_ai_agent_checkpoint is not the one that this library wrote.',
+            tenantKey: $tenantKey,
+            invocationKey: $invocationKey,
+        );
     }
 }

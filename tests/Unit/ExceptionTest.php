@@ -23,7 +23,7 @@ final class ExceptionTest extends TestCase
         );
         self::assertSame(
             '[AIA_5802] A row of kc_ai_agent_checkpoint is not the one that this library wrote.',
-            CorruptRecordException::changedRow()->getMessage(),
+            CorruptRecordException::changedRow('tenant', 'invocation')->getMessage(),
         );
     }
 }

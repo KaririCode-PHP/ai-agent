@@ -66,8 +66,8 @@ final class StoredCheckpoint
      */
     public static function restore(array $row): InvocationCheckpoint
     {
-        $text = static fn(string $column): string => self::text($row[$column] ?? null);
-        $number = static fn(string $column): int => self::number($row[$column] ?? null);
+        $text = static fn(string $column): string => self::text($row[$column] ?? null) ?? throw self::damaged($row);
+        $number = static fn(string $column): int => self::number($row[$column] ?? null) ?? throw self::damaged($row);
 
         $identity = self::build(InvocationIdentity::class, [
             'invocationId' => $text('invocation_id'),
@@ -87,15 +87,21 @@ final class StoredCheckpoint
             'argumentsDigest' => $text('arguments_digest'),
             'expiresAt' => self::time($number('expires_at')),
         ]);
+        $state = InvocationState::tryFrom($text('phase'));
+        // A lease and an end exclude each other. Recovery would come back to such a row again and again.
+        if ($state === null || $state->isTerminal() === isset($row['lease_until'])) {
+            throw self::damaged($row);
+        }
+
         $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(
-            state: InvocationState::tryFrom($text('phase')) ?? throw CorruptRecordException::changedRow(),
+            state: $state,
             revision: $number('revision'),
             fence: $number('fence'),
             reference: isset($row['reference']) ? $text('reference') : null,
         );
         foreach (self::keys($checkpoint) as $column => $expected) {
             if ($text($column) !== $expected) {
-                throw CorruptRecordException::changedRow();
+                throw self::damaged($row);
             }
         }
 
@@ -132,18 +138,27 @@ final class StoredCheckpoint
     }
 
     /** The library stores UTF-8 alone, and the hash is not defined over anything else. */
-    private static function text(mixed $value): string
+    private static function text(mixed $value): ?string
     {
-        return \is_string($value) && preg_match('//u', $value) === 1 ? $value : throw CorruptRecordException::changedRow();
+        return \is_string($value) && preg_match('//u', $value) === 1 ? $value : null;
     }
 
     /** A session can be set to return every number as text. */
-    private static function number(mixed $value): int
+    private static function number(mixed $value): ?int
     {
         if (\is_string($value) && (string) (int) $value === $value) {
             $value = (int) $value;
         }
 
-        return \is_int($value) && $value >= 0 ? $value : throw CorruptRecordException::changedRow();
+        return \is_int($value) && $value >= 0 ? $value : null;
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function damaged(array $row): CorruptRecordException
+    {
+        return CorruptRecordException::changedRow(
+            tenantKey: self::text($row['tenant_key'] ?? null) ?? '',
+            invocationKey: self::text($row['invocation_key'] ?? null) ?? '',
+        );
     }
 }
