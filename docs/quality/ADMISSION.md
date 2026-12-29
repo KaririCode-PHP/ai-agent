@@ -40,7 +40,7 @@ embeds the Specification 4.10.0 manifest at the signed source revision
 fail for exactly the missing ARFA/ASVS levels and warn for the retained 4.9.0
 verification declaration; it is not an admitted component.
 
-Root tool configurations and lockfiles accompany the first internal policy. See [A1 lifecycle policy](A1-LIFECYCLE-POLICY.md), [A1 binding and checkpoint candidate](A1-BINDING-CHECKPOINT.md), [A1 persistence proof](A1-PERSISTENCE-PROOF.md), and [A2 cooperative outbox proof](A2-OUTBOX-PROOF.md).
+Root tool configurations and lockfiles accompany the code.
 For release, record individual check commands, budgets, measured values and
 raw evidence in `docs/quality/QD-V4100-COMPLIANCE.md`, including manual G2/G3
 review. Use official commands discovered from the pinned DevKit, not invented

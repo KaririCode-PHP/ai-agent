@@ -10,7 +10,7 @@
 
 Runs an effect that a model proposed at most once: authorized, recorded, and reconciled after a crash.
 
-**Unreleased v0.3.0 design and internal development candidate.** The namespace presently contains internal PHP lifecycle and immutable checkpoint-preparation types; there is no supported public Agent API, packaged runtime or admitted Composer release.
+**Not released yet.** Version 0.1.0 is in preparation, and its types can still change.
 
 ## Contents
 
@@ -32,22 +32,17 @@ Runs an effect that a model proposed at most once: authorized, recorded, and rec
 
 ## Overview
 
-The approved design targets the following capabilities; this is not an implemented feature list:
+An application lets a model propose an effect, such as paying an invoice. This library keeps one durable record for that
+proposal and answers four questions:
 
-- Explicit invocation lifecycle with absorbing terminal states and a nonterminal unknown state.
-- Separation of model proposals, authorized decisions and executed effects.
-- Persistent idempotency keys, canonical request digests, revisions and cooperative fencing.
-- Independent reconciliation evidence; no blind retries or inferred cancellation.
+- **May it run now?** The person, the tenant, the target, the arguments and the expiry are compared with the live
+  context just before the effect, and the policy of the application is asked again.
+- **Who runs it?** One worker claims the dispatch. Every other one is refused.
+- **Did it happen?** After a crash nobody can know, so the invocation is `unknown` until evidence ends it.
+- **Was it asked before?** One idempotency key belongs to one request.
 
-The current candidate contains internal lifecycle classification, immutable
-request/checkpoint value types and the AI-004 pre-dispatch authorization
-recheck. The AI-005 development stack additionally supplies optional database checkpoint, outbox, inbox and dispatch-claim adapters under review. None is an admitted production integration. The recheck is not an integrated tool executor. Separate development fixtures demonstrate
-durable state and cooperative local outbox/inbox behavior on disposable
-databases. The fixtures are not production services, and the internal
-types are not a supported application-facing execution API. See
-[A1 binding and checkpoint](docs/quality/A1-BINDING-CHECKPOINT.md),
-[A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and
-[A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
+[Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md) shows the states and who may change them. The class
+that runs the whole sequence in one call is planned for 0.1.0 and does not exist yet.
 
 ## Requirements
 
@@ -121,7 +116,7 @@ or a persisted state revision.
 
 ### Contract fixtures
 
-Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases and a synthetic cooperative outbox/inbox transaction; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
+Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects.
 
 ```bash
 python3 -m venv .venv
@@ -135,11 +130,9 @@ or production credentials.
 
 ## Limits
 
-- Internal types classify and prepare immutable changes; no integrated model
-  orchestration, agent executor, queue worker, approval service, production
-  effect handler, persistence adapter, verifier or tool executor is released.
-- The A1/A2 database tests are development proofs on disposable data, not a
-  production durable store or a guarantee about an external provider or broker.
+- No class runs an effect yet, and none finds what a dead worker left. Both are planned for 0.1.0.
+- An approval, a budget and a message format for other systems are not in 0.1.0. See
+  [KC-AI-011](docs/spec/KC-AI-011.md), requirements R04, R08 and R09.
 - A state query, revision value, or proposed checkpoint is not execution
   authority or evidence of a committed effect.
 - Runtime authorization and independent reconciliation admission remain
@@ -172,7 +165,6 @@ mandatory dependencies on them.
 | Specification 4.10.1 | Normative target; package verification declaration stays at 4.9.0 pending full admission evidence |
 | ARFA 1.3 | No level declared |
 | ASVS 5.0 | No level declared |
-| Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
 | Runtime quality, security and performance | Development only; full admission NOT_RUN |
 
 See the [admission plan](docs/quality/ADMISSION.md). The candidate CI pins
@@ -206,7 +198,7 @@ python3 tests/validate_schemas.py
 
 The [CI workflow](.github/workflows/ci.yml) verifies the draft documentation
 and internal development checks on PHP 8.4 and 8.5. Consult its exact
-commit result; these documentation commands are not the full admission suite. Full runtime admission still requires independent evidence and the owner-controlled security policy. See [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md).
+commit result; these documentation commands are not the full admission suite.
 
 ## Documentation
 
@@ -217,12 +209,7 @@ commit result; these documentation commands are not the full admission suite. Fu
 - [Negative cases](tests/negative-cases.md)
 - [Traceability](tests/traceability.csv)
 - [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
-- [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md)
-- [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md)
-- [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md)
-- [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md)
 - [Admission plan](docs/quality/ADMISSION.md)
-- [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
 
 ## Security
 
