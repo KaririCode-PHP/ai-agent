@@ -12,7 +12,6 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\CheckpointRecord;
 use KaririCode\AI\Agent\Persistence\CheckpointStore;
-use KaririCode\AI\Agent\Persistence\OutboxRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
@@ -137,14 +136,12 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     }
 
     #[\Override]
-    public function commitTransition(CheckpointRecord $next, InvocationRevision $expectedRevision, ?OutboxRecord $outbox = null): PersistenceOutcome
+    public function commitTransition(CheckpointRecord $next, InvocationRevision $expectedRevision): PersistenceOutcome
     {
         try {
-            if ($this->writer->isTransactionActive() || !self::validIntent($next->checkpoint, $outbox)) {
-                return PersistenceOutcome::Denied;
-            }
-
-            return $this->prepare(next: $next, expected: $expectedRevision, intent: $outbox);
+            return $this->writer->isTransactionActive()
+                ? PersistenceOutcome::Denied
+                : $this->prepare(next: $next, expected: $expectedRevision);
         } catch (\Throwable) {
             return PersistenceOutcome::Unconfirmed;
         }
@@ -233,21 +230,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         return $result instanceof PersistenceOutcome ? $result : PersistenceOutcome::Unconfirmed;
     }
 
-    private static function validIntent(InvocationCheckpoint $next, ?OutboxRecord $intent): bool
-    {
-        if ($next->state !== InvocationState::Running) {
-            return $intent === null;
-        }
-
-        return $intent !== null && $intent->status === 'pending'
-            && $intent->tenantId === $next->binding->tenantId
-            && $intent->invocationId === $next->identity->invocationId
-            && $intent->attemptId === $next->identity->attemptId
-            && $intent->requestHash === $next->binding->requestHash
-            && $intent->dispatchRevision === $next->revision->value;
-    }
-
-    private function prepare(CheckpointRecord $next, InvocationRevision $expected, ?OutboxRecord $intent): PersistenceOutcome
+    private function prepare(CheckpointRecord $next, InvocationRevision $expected): PersistenceOutcome
     {
         $checkpoint = $next->checkpoint;
         if ($expected->next()?->value !== $checkpoint->revision->value) {
@@ -271,7 +254,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         // Begin with the guarded write. Reading in a deferred SQLite transaction
         // can make concurrent readers fail on lock upgrade instead of losing CAS.
         return self::confirmed($this->writer->transactional(
-            function (Connection $writer) use ($next, $expected, $phase, $intent): PersistenceOutcome {
+            function (Connection $writer) use ($next, $expected, $phase): PersistenceOutcome {
                 if (!$this->swap(writer: $writer, next: $next, expected: $expected, phase: $phase)) {
                     return PersistenceOutcome::Conflict;
                 }
@@ -280,8 +263,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
                     self::retire(writer: $writer, next: $next, prior: 'pending');
                 }
 
-                if ($intent !== null) {
-                    self::enqueue(writer: $writer, next: $next, intent: $intent);
+                if ($next->checkpoint->state === InvocationState::Running) {
+                    self::enqueue(writer: $writer, next: $next);
                 }
 
                 return PersistenceOutcome::Saved;
@@ -342,12 +325,14 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         }
     }
 
-    private static function enqueue(Connection $writer, CheckpointRecord $next, OutboxRecord $intent): void
+    /** The intent to dispatch, in the transaction of the change to Running. */
+    private static function enqueue(Connection $writer, CheckpointRecord $next): void
     {
-        [$tenant, $invocation] = self::keys($next->checkpoint);
+        $checkpoint = $next->checkpoint;
+        [$tenant, $invocation] = self::keys($checkpoint);
         $count = $writer->executeStatement(
-            sql: 'INSERT INTO kc_ai_agent_outbox (tenant_key, invocation_key, attempt_id, request_hash, dispatch_revision, fence, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            params: [$tenant, $invocation, $intent->attemptId, $intent->requestHash, $intent->dispatchRevision, $next->fenceToken, $intent->status],
+            sql: "INSERT INTO kc_ai_agent_outbox (tenant_key, invocation_key, attempt_id, request_hash, dispatch_revision, fence, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            params: [$tenant, $invocation, $checkpoint->identity->attemptId, $checkpoint->binding->requestHash, $checkpoint->revision->value, $next->fenceToken],
             types: [4 => ParameterType::INTEGER->value, 5 => ParameterType::INTEGER->value],
         );
         if ($count !== 1) {

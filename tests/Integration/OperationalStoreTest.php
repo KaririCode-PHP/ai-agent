@@ -17,7 +17,6 @@ use KaririCode\AI\Agent\Invocation\PreDispatchGate;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\CheckpointRecord;
-use KaririCode\AI\Agent\Persistence\OutboxRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
@@ -76,16 +75,13 @@ final class OperationalStoreTest extends TestCase
         $this->store->load('tenant-a', 'inv-1');
     }
 
-    public function testStaleAndMismatchedIntentNeverEnterOutbox(): void
+    public function testAStaleWorkerWritesNoIntent(): void
     {
         $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
         $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
         self::assertSame(PersistenceOutcome::Inserted, $this->store->register($this->initial, 1));
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, 8), $this->initial->revision));
-        $intent = new OutboxRecord(tenantId: 'tenant-b', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
-        self::assertSame(PersistenceOutcome::Denied, $this->store->commitTransition(next: new CheckpointRecord($running, 8), expectedRevision: $authorized->revision, outbox: $intent));
-        $correct = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
-        self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(next: new CheckpointRecord($running, 7), expectedRevision: $authorized->revision, outbox: $correct));
+        self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(new CheckpointRecord($running, 7), $authorized->revision));
         self::assertSame([], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
         self::assertEquals(new CheckpointRecord($authorized, 8), $this->store->load('tenant-a', 'inv-1'));
     }
@@ -96,18 +92,16 @@ final class OperationalStoreTest extends TestCase
         $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
         $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
         $record = new CheckpointRecord($running, 3);
-        $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
         self::assertSame(PersistenceOutcome::Inserted, $this->store->register($this->initial, 2));
         self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(new CheckpointRecord($authorized, 1), $zero));
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, 3), $zero));
         self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(new CheckpointRecord($authorized, 4), $zero));
-        self::assertSame(PersistenceOutcome::Denied, $this->store->commitTransition($record, $authorized->revision));
-        self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition(next: $record, expectedRevision: $zero, outbox: $intent));
+        self::assertSame(PersistenceOutcome::Conflict, $this->store->commitTransition($record, $zero));
         $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_outbox BEGIN SELECT RAISE(ABORT, 'stop'); END");
-        self::assertSame(PersistenceOutcome::Unconfirmed, $this->store->commitTransition(next: $record, expectedRevision: $authorized->revision, outbox: $intent));
+        self::assertSame(PersistenceOutcome::Unconfirmed, $this->store->commitTransition($record, $authorized->revision));
         self::assertEquals(new CheckpointRecord($authorized, 3), $this->store->load('tenant-a', 'inv-1'));
         $this->writer->executeStatement('DROP TRIGGER interrupt');
-        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(next: $record, expectedRevision: $authorized->revision, outbox: $intent));
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition($record, $authorized->revision));
         $fresh = new DatabaseCheckpoints($this->db->open(), fn(): InvocationCheckpoint => $this->initial);
         self::assertEquals($record, $fresh->load('tenant-a', 'inv-1'));
         self::assertSame([['pending', 2, 3]], $this->writer->executeQuery('SELECT status, dispatch_revision, fence FROM kc_ai_agent_outbox')->fetchAllNumeric());
@@ -223,10 +217,9 @@ final class OperationalStoreTest extends TestCase
         $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
         $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
         $record = new CheckpointRecord($running, $token ?? 3);
-        $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $running->binding->requestHash, dispatchRevision: 2, status: 'pending');
         self::assertSame(PersistenceOutcome::Inserted, $this->store->register($this->initial, 1));
         self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(new CheckpointRecord($authorized, $token ?? 2), $this->initial->revision));
-        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition(next: $record, expectedRevision: $authorized->revision, outbox: $intent));
+        self::assertSame(PersistenceOutcome::Saved, $this->store->commitTransition($record, $authorized->revision));
 
         return $record;
     }

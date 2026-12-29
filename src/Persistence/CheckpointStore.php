@@ -8,17 +8,17 @@ use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
 use KaririCode\AI\Agent\Invocation\InvocationRevision;
 
 /**
- * Durable tenant-scoped checkpoint and atomic outbox port (AI-005).
+ * Durable tenant-scoped checkpoint port (AI-005).
  *
- * Implementations MUST persist the checkpoint transition and any accompanying
- * OutboxRecord inside a single database transaction and enforce fencing so a
- * stale worker cannot overwrite a newer revision or fenceToken.
+ * Implementations MUST persist a transition to Running together with the
+ * intent to dispatch, and enforce fencing so a stale worker cannot overwrite a
+ * newer revision or fenceToken.
  *
  * Preconditions: the tenant of each record was authenticated by the host.
  *
  * Thread-safety: an implementation refuses a stale revision or fence token.
  *
- * Side effects: writes a transition and its outbox record in one transaction.
+ * Side effects: writes a transition, and with Running its intent, in one transaction.
  *
  * Example:
  *
@@ -30,7 +30,6 @@ use KaririCode\AI\Agent\Invocation\InvocationRevision;
  * use KaririCode\AI\Agent\Invocation\InvocationTarget;
  * use KaririCode\AI\Agent\Persistence\CheckpointRecord;
  * use KaririCode\AI\Agent\Persistence\CheckpointStore;
- * use KaririCode\AI\Agent\Persistence\OutboxRecord;
  * use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
  * use KaririCode\Contract\Context\ContextStorage;
  * use KaririCode\Contract\Security\Identity;
@@ -75,8 +74,8 @@ use KaririCode\AI\Agent\Invocation\InvocationRevision;
  *         $this->records[$key] = new CheckpointRecord($checkpoint, $fenceToken);
  *         return PersistenceOutcome::Inserted;
  *     }
- *     public function commitTransition(CheckpointRecord $next, InvocationRevision $expectedRevision,
- *         ?OutboxRecord $outbox = null): PersistenceOutcome
+ *     public function commitTransition(CheckpointRecord $next,
+ *         InvocationRevision $expectedRevision): PersistenceOutcome
  *     {
  *         return PersistenceOutcome::Denied;   // this sketch of a store only registers
  *     }
@@ -101,11 +100,7 @@ interface CheckpointStore
     public function register(InvocationCheckpoint $checkpoint, int $fenceToken): PersistenceOutcome;
 
     /** @phpstan-impure */
-    public function commitTransition(
-        CheckpointRecord $next,
-        InvocationRevision $expectedRevision,
-        ?OutboxRecord $outbox = null,
-    ): PersistenceOutcome;
+    public function commitTransition(CheckpointRecord $next, InvocationRevision $expectedRevision): PersistenceOutcome;
 
     public function load(string $tenantId, string $invocationId): ?CheckpointRecord;
 }

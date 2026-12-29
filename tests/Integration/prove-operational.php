@@ -8,7 +8,6 @@ use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Persistence\CheckpointRecord;
-use KaririCode\AI\Agent\Persistence\OutboxRecord;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationAuthority;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
@@ -53,7 +52,6 @@ try {
     $store = static fn(): DatabaseCheckpoints => new DatabaseCheckpoints(writer: $db->open(), original: static fn(): InvocationCheckpoint => $initial, authority: $authority);
     $authorized = $fixture->transition($initial, InvocationObservation::AuthorizationVerified);
     $running = $fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
-    $intent = new OutboxRecord(tenantId: 'tenant-a', invocationId: 'inv-1', attemptId: 'attempt-inv-1', requestHash: $initial->binding->requestHash, dispatchRevision: 2, status: 'pending');
     $unknown = $fixture->transition($running, InvocationObservation::OutcomeUncertain);
     $race = new CheckpointProcessRace();
     $leased = $fixture->record('lease-1', 'lease-key');
@@ -83,7 +81,7 @@ try {
     $operations = [
         'register' => static fn(): PersistenceOutcome => $store()->register($initial, 1),
         'authorize' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($authorized, 2), $initial->revision),
-        'outbox' => static fn(): PersistenceOutcome => $store()->commitTransition(next: new CheckpointRecord($running, 3), expectedRevision: $authorized->revision, outbox: $intent),
+        'outbox' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($running, 3), $authorized->revision),
         'claim' => static fn(): PersistenceOutcome => (new DatabaseOutboxClaim($db->open(), new CheckpointRecord($running, 3)))->claim($running->binding, $running->identity->attemptId) ? PersistenceOutcome::Inserted : PersistenceOutcome::Replayed,
         'uncertain' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($unknown, 4), $running->revision),
         'resolve' => static fn(): PersistenceOutcome => $store()->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5),

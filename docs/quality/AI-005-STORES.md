@@ -35,9 +35,8 @@ on clock faults.
 Existing candidate tables need nullable lease_owner CHAR(64) and lease_until
 BIGINT columns before deployment. Existing rows with both values NULL retain
 external fencing. Use the schema check from agent.sql for fresh deployments.
-A Running
-transition requires a matching pending intent. The guarded update and intent
-insert share one transaction. Unknown cannot be closed by this generic port.
+The store writes the pending intent of a Running transition itself. The
+guarded update and the intent share one transaction. Unknown cannot be closed by this generic port.
 Use DatabaseOutboxClaim with PreDispatchGate and the exact loaded Running
 record, its binding and its attempt ID. The claim guards the revision, fence
 and request. It changes pending to claimed before any external work. Only Authorized permits dispatch. On interruption, classify
