@@ -79,7 +79,7 @@
         }
     },
     "suggest": {
-        "kariricode/database": "Optional checkpoint, inbox and dispatch adapters (^5.1.1)"
+        "kariricode/database": "Keeps the invocations in SQLite, PostgreSQL, MySQL or MariaDB (^5.1.1)"
     },
     "require-dev": {
         "kariricode/database": "^5.1.1"

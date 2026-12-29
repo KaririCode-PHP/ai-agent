@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Persistence;
 
+use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+
 /**
  * Asks the provider what happened to a call whose outcome nobody knows.
  *
@@ -17,5 +19,5 @@ namespace KaririCode\AI\Agent\Persistence;
  */
 interface ReconciliationAuthority
 {
-    public function lookup(CheckpointRecord $unknown): ?ReconciliationRecord;
+    public function lookup(InvocationCheckpoint $unknown): ?ReconciliationRecord;
 }

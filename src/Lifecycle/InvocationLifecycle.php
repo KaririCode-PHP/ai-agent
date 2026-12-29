@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Lifecycle;
 
 /**
- * Query the next state for an established observation, without executing effects.
- *
- * A null answer refuses that state/observation combination. Escalation of
- * uncertainty preserves Unknown. Durable CAS and actual authority checks
- * belong to later slices; this query is not an execution permit.
+ * Which state follows a fact. Null refuses the fact in that state. The answer
+ * says nothing about who may write the change: the store decides that.
  *
  * @internal
  */
@@ -33,7 +30,7 @@ final class InvocationLifecycle
     {
         return match ($observation) {
             InvocationObservation::AuthorizationVerified => InvocationState::Authorized,
-            InvocationObservation::AuthorizationOrApprovalDenied => InvocationState::Denied,
+            InvocationObservation::AuthorizationDenied => InvocationState::Denied,
             InvocationObservation::DispatchProvenAbsent => InvocationState::CancelledLocal,
             default => null,
         };
@@ -42,9 +39,9 @@ final class InvocationLifecycle
     private function authorized(InvocationObservation $observation): ?InvocationState
     {
         return match ($observation) {
-            InvocationObservation::AuthorizationOrApprovalDenied => InvocationState::Denied,
+            InvocationObservation::AuthorizationDenied => InvocationState::Denied,
             InvocationObservation::DispatchProvenAbsent => InvocationState::CancelledLocal,
-            InvocationObservation::DispatchIntentCommitted => InvocationState::Running,
+            InvocationObservation::DispatchClaimed => InvocationState::Running,
             default => null,
         };
     }

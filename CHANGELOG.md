@@ -12,6 +12,6 @@ The first release.
 - An invocation binds a proposed effect to the authenticated person, the tenant, the target, the digest of the
   arguments and an expiry.
 - A gate compares that binding with the live context and asks the policy again just before the effect.
-- A store for SQLite, PostgreSQL and MariaDB keeps each invocation and lets one worker claim its dispatch. It needs
-  `kariricode/database`, which is optional.
+- A store for SQLite, PostgreSQL, MySQL and MariaDB keeps one row for each invocation and lets one worker claim its
+  dispatch. It needs `kariricode/database`, which is optional.
 - An outcome that nobody knows stays `unknown` until evidence ends it.

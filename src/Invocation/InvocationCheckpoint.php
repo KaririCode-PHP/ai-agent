@@ -9,10 +9,11 @@ use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 
 /**
- * An immutable invocation checkpoint candidate. No storage, dispatch, or
- * authorization service is called here. A persistence adapter must later
- * compare-and-swap the tenant-scoped durable revision and prevent duplicate
- * key insertion before an external effect.
+ * One invocation as a worker knows it: what was proposed, and its state.
+ *
+ * Each change counts the revision, and each worker that takes the invocation
+ * over counts the fence. A store writes the next record only when it still
+ * holds the revision and the fence of this one.
  *
  * @internal
  */
@@ -22,84 +23,42 @@ final readonly class InvocationCheckpoint
         public InvocationIdentity $identity,
         public AuthorizationBinding $binding,
         public InvocationState $state,
-        public InvocationRevision $revision,
+        public int $revision,
+        public int $fence,
     ) {}
 
     public static function proposed(InvocationIdentity $identity, AuthorizationBinding $binding): self
     {
-        return new self(
-            identity: $identity,
-            binding: $binding,
-            state: InvocationState::Proposed,
-            revision: InvocationRevision::initial(),
-        );
+        return new self(identity: $identity, binding: $binding, state: InvocationState::Proposed, revision: 0, fence: 1);
     }
 
-    /** Trusted storage projection only. Never an authorization or dispatch grant. */
-    public function restore(InvocationState $state, InvocationRevision $revision): ?self
+    /** The same invocation, as a store keeps it. */
+    public function stored(InvocationState $state, int $revision, int $fence): self
     {
-        $n = $revision->value;
-        $reachable = match ($state) {
-            InvocationState::Proposed => $n === 0,
-            InvocationState::Authorized => $n === 1,
-            InvocationState::Running => $n === 2,
-            InvocationState::Denied => $n === 1 || $n === 2,
-            InvocationState::CancelledLocal => $n >= 1 && $n <= 3,
-            InvocationState::CancelledRemote => $n === 3,
-            InvocationState::Unknown, InvocationState::Succeeded, InvocationState::Failed => $n >= 3,
-        };
+        return new self(identity: $this->identity, binding: $this->binding, state: $state, revision: $revision, fence: $fence);
+    }
 
-        return $reachable ? $this->withTransition($state, $revision) : null;
+    /** The record that follows a fact; null when the lifecycle does not allow it. */
+    public function after(InvocationObservation $fact): ?self
+    {
+        $state = (new InvocationLifecycle())->next($this->state, $fact);
+
+        return $state === null ? null : $this->stored(state: $state, revision: $this->revision + 1, fence: $this->fence);
     }
 
     /**
-     * Classify a trusted observation and prepare a new record. This is only a
-     * local revision check; a second process may observe the same revision.
-     * The future adapter must atomically enforce the revision at commit.
+     * The record of a worker that takes the invocation over. It knows only that
+     * nothing was sent, when nobody had claimed the dispatch, and otherwise
+     * that nobody knows. A final state has no such record.
      */
-    public function prepare(
-        InvocationRevision $expectedRevision,
-        InvocationObservation $observation,
-        InvocationLifecycle $lifecycle,
-        ?InvocationRecheck $recheck = null,
-    ): CheckpointProposal {
-        if ($this->revision->value !== $expectedRevision->value) {
-            return CheckpointProposal::conflict($this->revision);
-        }
-
-        if (!$this->hasRequiredBinding($observation, $recheck)) {
-            return CheckpointProposal::refused($this->revision);
-        }
-
-        $state = $lifecycle->next($this->state, $observation);
-        if ($state === null) {
-            return CheckpointProposal::refused($this->revision);
-        }
-
-        $revision = $this->revision->next();
-        if ($revision === null) {
-            return CheckpointProposal::exhausted($this->revision);
-        }
-
-        return CheckpointProposal::prepared($this->revision, $this->withTransition($state, $revision));
-    }
-
-    private function hasRequiredBinding(InvocationObservation $observation, ?InvocationRecheck $recheck): bool
+    public function takenOver(): ?self
     {
-        return match ($observation) {
-            InvocationObservation::AuthorizationVerified, InvocationObservation::DispatchIntentCommitted
-                => $recheck !== null && $recheck->matches($this->binding),
-            default => true,
-        };
-    }
+        $next = $this->after(match ($this->state) {
+            InvocationState::Running => InvocationObservation::OutcomeUncertain,
+            InvocationState::Unknown => InvocationObservation::ReconciliationEscalated,
+            default => InvocationObservation::DispatchProvenAbsent,
+        });
 
-    private function withTransition(InvocationState $state, InvocationRevision $revision): self
-    {
-        return new self(
-            identity: $this->identity,
-            binding: $this->binding,
-            state: $state,
-            revision: $revision,
-        );
+        return $next?->stored(state: $next->state, revision: $next->revision, fence: $this->fence + 1);
     }
 }

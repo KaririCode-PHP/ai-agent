@@ -32,6 +32,7 @@ use KaririCode\Exception\ErrorCode;
 enum AgentCode: int implements ErrorCode
 {
     case InvalidLimit = 5800;
+    case OpenTransaction = 5801;
 
     #[\Override]
     public static function prefix(): string

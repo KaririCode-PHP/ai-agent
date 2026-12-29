@@ -1,11 +1,11 @@
 requirement,test,classes,state
-KC-AI-011-R01,KC-AI-011-T01,Unit\InvocationLifecycleTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R01,KC-AI-011-T01,Unit\InvocationLifecycleTest; Unit\InvocationLimitsTest; Integration\DatabaseCheckpointsTest,in part
 KC-AI-011-R02,KC-AI-011-T02,,to be written with the executor
-KC-AI-011-R03,KC-AI-011-T03,Integration\OperationalStoreTest,in part
+KC-AI-011-R03,KC-AI-011-T03,Integration\DatabaseCheckpointsTest,in part
 KC-AI-011-R04,,,not in 0.1.0
-KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R05,KC-AI-011-T05,Unit\ReconciliationRecordTest; Integration\EvidenceTest,in part
 KC-AI-011-R06,KC-AI-011-T06,Unit\AuthorizationBindingTest; Unit\InvocationTargetTest; Unit\PreDispatchGateTest,in part
-KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\OperationalStoreTest; Integration\DispatchOwnershipTest,in part
+KC-AI-011-R07,KC-AI-011-T07,Unit\InvocationCheckpointTest; Integration\DispatchOwnershipTest; Integration\RaceTest; Conformance\DispatchTest,in part
 KC-AI-011-R08,,,not in 0.1.0
 KC-AI-011-R09,,,not in 0.1.0
-KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\OperationalStoreTest,in part
+KC-AI-011-R10,KC-AI-011-T10,Unit\AuthorizationBindingTest; Integration\DatabaseCheckpointsTest,in part

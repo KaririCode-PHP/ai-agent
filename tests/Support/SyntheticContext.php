@@ -2,27 +2,29 @@
 
 declare(strict_types=1);
 
-namespace KaririCode\AI\Agent\Tests\Support\Checkpoint;
+namespace KaririCode\AI\Agent\Tests\Support;
 
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
 
-/** Request-local test double of the actual published Contract, never authentication. */
+/** The context of a request, with an identity that nobody authenticated. */
 final class SyntheticContext implements ContextStorage
 {
     /** @var array<class-string, object> */
     private array $values = [];
 
-    public function __construct(Identity $identity)
+    public function __construct(?Identity $identity = null)
     {
-        $this->store(Identity::class, $identity);
+        if ($identity !== null) {
+            $this->store(Identity::class, $identity);
+        }
     }
 
     #[\Override]
     public function store(string $type, object $value): void
     {
         if (!$value instanceof $type) {
-            throw new \LogicException('Invalid synthetic context fixture.');
+            throw new \LogicException('The value is not of the type under which it is stored.');
         }
 
         $this->values[$type] = $value;

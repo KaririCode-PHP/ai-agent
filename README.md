@@ -54,10 +54,8 @@ that runs the whole sequence in one call is planned for 0.1.0 and does not exist
   5.0.0 as selected by the current Composer lock. The lock also selects
   Exception 3.0.1 transitively through Serializer. These are the candidate's
   existing dependencies, not evidence of Agent admission.
-- The optional [operational stores](docs/quality/AI-005-STORES.md) use
-  `kariricode/database` ^5.1.1. The development checkout installs it through
-  `require-dev`. A consumer selecting these adapters must install it directly.
-  The lifecycle types do not require a database.
+- Optional: `kariricode/database` ^5.1.1 for the store, which runs on SQLite, PostgreSQL, MySQL and MariaDB. The rest of
+  the library needs no database.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation
@@ -81,10 +79,9 @@ use the branch as a stable application dependency.
 
 ### Local development preview (internal value only)
 
-There is no supported public Agent API yet. The following deterministic
-developer preview runs an existing immutable revision value from this
-candidate. It neither performs an invocation nor creates an agent,
-authorization, persisted checkpoint, tool call or external effect.
+There is no supported public Agent API yet. The following example only sets
+how long an effect may take and how long a worker keeps an invocation. It
+runs no effect and stores nothing.
 
 After the locked Composer install, save this complete example as
 `quickstart.php` in the candidate repository root and run
@@ -97,22 +94,15 @@ declare(strict_types=1);
 
 require_once 'vendor/autoload.php';
 
-use KaririCode\AI\Agent\Invocation\InvocationRevision;
+use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 
-$initial = InvocationRevision::initial();
-assert($initial->value === 0);
+$limits = new InvocationLimits(effectSeconds: 10, leaseSeconds: 30);
+assert($limits->leaseSeconds > $limits->effectSeconds);
 
-$next = $initial->next();
-assert($next instanceof InvocationRevision);
-assert($next->value === 1);
-assert($initial->value === 0);
-
-echo $initial->value, ' -> ', $next->value, PHP_EOL;
+echo 'effect ', $limits->effectSeconds, ' s, lease ', $limits->leaseSeconds, ' s', PHP_EOL;
 ```
 
-Expected output: `0 -> 1`. The initial value remains unchanged. This is
-a local preview of an internal type, not a supported integration example
-or a persisted state revision.
+Expected output: `effect 10 s, lease 30 s`.
 
 ### Contract fixtures
 
@@ -133,8 +123,7 @@ or production credentials.
 - No class runs an effect yet, and none finds what a dead worker left. Both are planned for 0.1.0.
 - An approval, a budget and a message format for other systems are not in 0.1.0. See
   [KC-AI-011](docs/spec/KC-AI-011.md), requirements R04, R08 and R09.
-- A state query, revision value, or proposed checkpoint is not execution
-  authority or evidence of a committed effect.
+- A record that a worker read does not allow it to run the effect. Only the claim of the dispatch does.
 - Runtime authorization and independent reconciliation admission remain
   pending. The component has no admitted ARFA or ASVS level.
 

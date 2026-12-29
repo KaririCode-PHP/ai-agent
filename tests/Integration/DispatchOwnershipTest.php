@@ -4,40 +4,34 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
-use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
-use KaririCode\AI\Agent\Integration\Database\DatabaseLease;
-use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
-use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Invocation\PreDispatchDecision;
+use KaririCode\AI\Agent\Invocation\PreDispatchGate;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
-use KaririCode\AI\Agent\Persistence\CheckpointRecord;
-use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
-use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointFixture;
-use KaririCode\AI\Agent\Tests\Support\Checkpoint\CheckpointProcessRace;
-use KaririCode\AI\Agent\Tests\Support\Checkpoint\ProofOutcome;
-use KaririCode\AI\Agent\Tests\Support\TestDatabase;
+use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
+use KaririCode\AI\Agent\Tests\Support\Process\Race;
+use KaririCode\AI\Agent\Tests\Support\Proposal;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 
 /** Who may say how a dispatch ended: ADR-002, "Who may say what". */
-final class DispatchOwnershipTest extends TestCase
+final class DispatchOwnershipTest extends StoreTestCase
 {
-    private int $now = 100;
-    private TestDatabase $db;
-    private CheckpointFixture $fixture;
-    private InvocationCheckpoint $initial;
-
-    protected function setUp(): void
+    #[Test]
+    #[Group('fail-closed')]
+    public function theGateLetsAnEffectRunOnce(): void
     {
-        $this->fixture = new CheckpointFixture();
-        $this->initial = $this->fixture->record();
-        $this->db = TestDatabase::create();
-    }
+        $worker = $this->worker();
+        $authorized = $this->bring($worker, InvocationState::Authorized);
+        $now = fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now);
+        $gate = new PreDispatchGate(policy: new CallbackPolicy(static fn(): bool => true), store: $worker, now: $now);
+        $recheck = (new Proposal())->recheck($now);
 
-    protected function tearDown(): void
-    {
-        $this->db->remove();
+        self::assertSame(PreDispatchDecision::Authorized, $gate->authorize($authorized, $recheck));
+        self::assertSame(PreDispatchDecision::NotClaimed, $gate->authorize($authorized, $recheck));
+        self::assertSame(InvocationState::Running, $worker->load('acme', 'inv-1')?->state);
     }
 
     #[Test]
@@ -45,25 +39,53 @@ final class DispatchOwnershipTest extends TestCase
     #[DataProvider('ends')]
     public function aWorkerThatTookOverCannotSayHowTheDispatchEnded(InvocationObservation $end): void
     {
-        $running = $this->running('worker-1');
-        self::assertTrue($this->claim($running, 'worker-1'));
-        $taken = $this->takeOver($running, 'worker-2');
+        $running = $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $worker = $this->worker();
+        $unknown = $worker->takeOver($running);
 
-        self::assertNotSame(PersistenceOutcome::Saved, $this->commit($taken, $end, 'worker-2'));
-        self::assertSame(PersistenceOutcome::Saved, $this->commit($taken, InvocationObservation::OutcomeUncertain, 'worker-2'));
+        self::assertNotNull($unknown);
+        self::assertNull($worker->commit($running, $end));
+        self::assertNull($worker->commit($unknown, $end));
+        self::assertSame(InvocationState::Unknown, $worker->load('acme', 'inv-1')?->state);
+    }
+
+    #[Test]
+    #[DataProvider('ends')]
+    public function theClaimantSaysHowItEndedAlsoAfterItsLease(InvocationObservation $end): void
+    {
+        $claimant = $this->worker();
+        $running = $this->bring($claimant, InvocationState::Running);
+        $this->now = 500;
+
+        self::assertNull($this->worker()->commit($running, $end));
+        self::assertTrue($claimant->commit($running, $end)?->state->isTerminal());
     }
 
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('ends')]
-    public function onlyTheClaimantSaysHowItEndedEvenAfterItsLease(InvocationObservation $end): void
+    public function aClaimantThatLostTheDispatchWritesNothing(InvocationObservation $end): void
     {
-        $running = $this->running('worker-1');
-        self::assertTrue($this->claim($running, 'worker-1'));
-        $this->now = 500;
+        $claimant = $this->worker();
+        $running = $this->bring($claimant, InvocationState::Running);
+        $this->now = 130;
+        self::assertNotNull($this->worker()->takeOver($running));
 
-        self::assertNotSame(PersistenceOutcome::Saved, $this->commit($running, $end, 'worker-2'));
-        self::assertSame(PersistenceOutcome::Saved, $this->commit($running, $end, 'worker-1'));
+        self::assertNull($claimant->commit($running, $end));
+        self::assertSame(InvocationState::Unknown, $claimant->load('acme', 'inv-1')?->state);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('ends')]
+    public function aDispatchThatNobodyClaimedHasNoEndOfAnEffect(InvocationObservation $end): void
+    {
+        $worker = $this->worker();
+        $authorized = $this->bring($worker, InvocationState::Authorized);
+        $next = $worker->commit($authorized, $end);
+
+        self::assertSame($end === InvocationObservation::DispatchProvenAbsent ? InvocationState::CancelledLocal : null, $next?->state);
     }
 
     /** @return iterable<string, array{InvocationObservation}> */
@@ -77,89 +99,31 @@ final class DispatchOwnershipTest extends TestCase
 
     #[Test]
     #[Group('fail-closed')]
-    public function aDispatchThatNobodyClaimedDidNotHappen(): void
-    {
-        $running = $this->running('worker-1');
-
-        self::assertNotSame(PersistenceOutcome::Saved, $this->commit($running, InvocationObservation::CompletionVerified, 'worker-1'));
-        self::assertNotSame(PersistenceOutcome::Saved, $this->commit($running, InvocationObservation::FailureCertain, 'worker-1'));
-        self::assertSame(PersistenceOutcome::Saved, $this->commit($running, InvocationObservation::DispatchProvenAbsent, 'worker-1'));
-    }
-
-    #[Test]
-    #[Group('fail-closed')]
+    #[Group('process')]
     public function anEffectThatMayRunIsNeverRecordedAsNotSent(): void
     {
         for ($round = 0; $round < 12; ++$round) {
             $this->db->remove();
-            $this->db = TestDatabase::create();
-            $this->now = 100;
-            $running = $this->running('worker-1');
-            $this->now = 110;   // the lease of worker 1 is over for worker 2, whose clock is ahead
-
-            $results = (new CheckpointProcessRace())->run(2, function (int $index) use ($running, $round): ProofOutcome {
+            $this->setUp();
+            $results = Race::run(2, function (int $index) use ($round): \Closure {
+                $worker = $this->worker();
                 if ($index === 0) {
-                    $this->now = 109;
+                    $authorized = $this->bring($worker, InvocationState::Authorized);
+                    $this->now = 129;
 
-                    return $this->claim($running, 'worker-1') ? ProofOutcome::Delivered : ProofOutcome::Denied;
+                    return static fn(): string => $worker->claim($authorized) === null ? 'refused' : 'claimed';
                 }
-                usleep(1_000 * $round);   // a little later in each round, so that both workers come first sometimes
-                $taken = $this->lease('worker-2')->takeOver($this->db->open(), $running);
-                $next = new CheckpointRecord($running->checkpoint, $running->fenceToken + 1);
+                $this->now = 130;
 
-                return $taken === PersistenceOutcome::Saved && $this->commit($next, InvocationObservation::DispatchProvenAbsent, 'worker-2') === PersistenceOutcome::Saved
-                    ? ProofOutcome::Saved
-                    : ProofOutcome::Conflict;
+                return static function () use ($worker, $round): string {
+                    usleep(200 * $round);   // a little later in each round, so that both workers come first sometimes
+                    $left = $worker->load('acme', 'inv-1');
+
+                    return ($left === null ? null : $worker->takeOver($left))->state->value ?? 'refused';
+                };
             });
 
-            self::assertNotSame(['Delivered', 'Saved'], $results, 'round ' . $round);
+            self::assertContains($results, [['claimed', 'refused'], ['refused', 'cancelled_local']], "round {$round}");
         }
-    }
-
-    private function running(string $worker): CheckpointRecord
-    {
-        $store = $this->store($worker);
-        $authorized = $this->fixture->transition($this->initial, InvocationObservation::AuthorizationVerified);
-        $running = $this->fixture->transition($authorized, InvocationObservation::DispatchIntentCommitted);
-        self::assertSame(PersistenceOutcome::Inserted, $store->register($this->initial, 1));
-        self::assertSame(PersistenceOutcome::Saved, $store->commitTransition(new CheckpointRecord($authorized, 1), $this->initial->revision));
-        self::assertSame(PersistenceOutcome::Saved, $store->commitTransition(new CheckpointRecord($running, 1), $authorized->revision));
-
-        return new CheckpointRecord($running, 1);
-    }
-
-    private function claim(CheckpointRecord $running, string $worker): bool
-    {
-        return (new DatabaseOutboxClaim($this->db->open(), $running, $this->lease($worker)))
-            ->claim($running->checkpoint->binding, $running->checkpoint->identity->attemptId);
-    }
-
-    private function takeOver(CheckpointRecord $running, string $worker): CheckpointRecord
-    {
-        $this->now = 500;
-        self::assertSame(PersistenceOutcome::Saved, $this->lease($worker)->takeOver($this->db->open(), $running));
-
-        return new CheckpointRecord($running->checkpoint, $running->fenceToken + 1);
-    }
-
-    private function commit(CheckpointRecord $from, InvocationObservation $fact, string $worker): PersistenceOutcome
-    {
-        return $this->store($worker)->commitTransition(
-            new CheckpointRecord($this->fixture->transition($from->checkpoint, $fact), $from->fenceToken),
-            $from->checkpoint->revision,
-        );
-    }
-
-    private function store(string $worker): DatabaseCheckpoints
-    {
-        return new DatabaseCheckpoints(writer: $this->db->open(), original: fn(): InvocationCheckpoint => $this->initial, lease: $this->lease($worker));
-    }
-
-    private function lease(string $worker): DatabaseLease
-    {
-        $lease = DatabaseLease::forWorker(worker: $worker, seconds: 10, clock: fn(): int => $this->now);
-        self::assertNotNull($lease);
-
-        return $lease;
     }
 }

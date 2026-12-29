@@ -37,11 +37,11 @@ final class InvocationLifecycleTest extends TestCase
     {
         $allowed = [
             'proposed:AuthorizationVerified' => 'authorized',
-            'proposed:AuthorizationOrApprovalDenied' => 'denied',
+            'proposed:AuthorizationDenied' => 'denied',
             'proposed:DispatchProvenAbsent' => 'cancelled_local',
-            'authorized:AuthorizationOrApprovalDenied' => 'denied',
+            'authorized:AuthorizationDenied' => 'denied',
             'authorized:DispatchProvenAbsent' => 'cancelled_local',
-            'authorized:DispatchIntentCommitted' => 'running',
+            'authorized:DispatchClaimed' => 'running',
             'running:CompletionVerified' => 'succeeded',
             'running:FailureCertain' => 'failed',
             'running:DispatchProvenAbsent' => 'cancelled_local',
