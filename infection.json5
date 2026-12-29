@@ -14,7 +14,8 @@
     },
     "mutators": { "@default": true },
     "testFramework": "phpunit",
-    "testFrameworkOptions": "--testsuite=unit,integration",
+    // Without the tests that start processes: a mutant that makes them wait counts as killed, although no test noticed it.
+    "testFrameworkOptions": "--testsuite=unit,integration --exclude-group=process",
     "minMsi": 80,
     "minCoveredMsi": 80
 }

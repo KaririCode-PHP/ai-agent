@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\Process\Child;
+use KaririCode\AI\Agent\Tests\Support\Process\DyingListener;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -17,13 +19,18 @@ final class CrashTest extends StoreTestCase
 {
     #[Test]
     #[DataProvider('deaths')]
-    public function whoComesLaterKnowsWhatIsStoredAndNothingElse(?InvocationState $stored, ?InvocationState $end): void
+    public function whoComesLaterFindsTheLastStepThatWasStored(int $lastStatement, ?InvocationState $stored, ?InvocationState $end): void
     {
-        Child::run(function () use ($stored): void {
-            if ($stored !== null) {
-                $this->bring($this->worker(), $stored);
+        Child::run(function () use ($lastStatement): void {
+            if ($lastStatement === 0) {
+                Child::die();
             }
-            Child::die();
+
+            $evidence = ReconciliationRecord::happened('receipt-981');
+            $worker = $this->worker(new DyingListener($lastStatement));
+            $unknown = $this->bring($worker, InvocationState::Unknown);
+            self::assertNotNull($evidence);
+            $worker->reconcile($unknown, $evidence);
         })->wait();
         $this->now = 5_000;   // the lease ended, and the authorization expired
 
@@ -34,16 +41,20 @@ final class CrashTest extends StoreTestCase
             $worker->takeOver($left);
         }
         self::assertSame($end, $worker->load('acme', 'inv-1')?->state);
+        self::assertEquals($end === InvocationState::Succeeded ? 1 : 0, $this->db->open()->executeQuery('SELECT COUNT(*) FROM kc_ai_agent_evidence')->fetchOne());
     }
 
-    /** @return iterable<string, array{?InvocationState, ?InvocationState}> */
+    /** @return iterable<string, array{int, ?InvocationState, ?InvocationState}> */
     public static function deaths(): iterable
     {
-        yield 'before it stored the request' => [null, null];
-        yield 'before the policy answered' => [InvocationState::Proposed, InvocationState::CancelledLocal];
-        yield 'before the claim' => [InvocationState::Authorized, InvocationState::CancelledLocal];
-        yield 'after the claim' => [InvocationState::Running, InvocationState::Unknown];
-        yield 'when nobody knew the outcome' => [InvocationState::Unknown, InvocationState::Unknown];
-        yield 'after the end' => [InvocationState::Succeeded, InvocationState::Succeeded];
+        yield 'before it stored the request' => [0, null, null];
+        yield 'after the request' => [1, InvocationState::Proposed, InvocationState::CancelledLocal];
+        yield 'after the answer of the policy' => [2, InvocationState::Authorized, InvocationState::CancelledLocal];
+        yield 'after the claim' => [3, InvocationState::Running, InvocationState::Unknown];
+        yield 'after it wrote that nobody knows' => [4, InvocationState::Unknown, InvocationState::Unknown];
+        foreach (range(5, 11) as $statement) {
+            yield "in the transaction of the evidence, after statement {$statement}" => [$statement, InvocationState::Unknown, InvocationState::Unknown];
+        }
+        yield 'after the evidence' => [12, InvocationState::Succeeded, InvocationState::Succeeded];
     }
 }

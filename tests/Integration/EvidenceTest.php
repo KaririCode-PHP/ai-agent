@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+use KaririCode\Database\Contract\Connection;
+use KaririCode\Database\Contract\Result;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -145,6 +150,52 @@ final class EvidenceTest extends StoreTestCase
         $globex = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(tenant: 'globex'));
 
         self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($globex, self::evidence('receipt-981')));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function evidenceEndsOneInvocationAndNoOther(): void
+    {
+        $unknown = $this->bring($this->worker(), InvocationState::Unknown);
+        $neighbour = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(invocation: 'inv-2', key: 'pay-invoice-43-0001', attempt: 'attempt-2'));
+        $namesake = $this->bring($this->worker(), InvocationState::Unknown, new Proposal(tenant: 'globex'));
+
+        self::assertSame(PersistenceOutcome::Saved, $this->worker()->reconcile($unknown, self::evidence('receipt-981')));
+        self::assertEquals($neighbour, $this->worker()->load('acme', 'inv-2'));
+        self::assertEquals($namesake, $this->worker()->load('globex', 'inv-1'));
+    }
+
+    /**
+     * The races show it on a server. Here a double fails as the database does when another worker used the reference
+     * between the look and the write.
+     */
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('collisions')]
+    public function aReferenceThatAnotherWorkerUsedAtTheSameMomentIsDenied(bool $isTheReference): void
+    {
+        $found = self::createStub(Result::class);
+        $found->method('fetchNumeric')->willReturn($isTheReference ? [1] : false);
+        $connection = self::createStub(Connection::class);
+        $connection->method('transactional')->willThrowException($failure = QueryException::uniqueViolation());
+        $connection->method('executeQuery')->willReturn($found);
+        $store = new DatabaseCheckpoints(writer: $connection, limits: new InvocationLimits(), now: static fn(): DateTimeImmutable => new DateTimeImmutable('@100'));
+        $unknown = (new Proposal())->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
+
+        try {
+            self::assertSame(PersistenceOutcome::Denied, $store->reconcile($unknown, self::evidence('receipt-981')));
+            self::assertTrue($isTheReference);
+        } catch (QueryException $thrown) {
+            self::assertFalse($isTheReference);
+            self::assertSame($failure, $thrown);
+        }
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function collisions(): iterable
+    {
+        yield 'the reference is used now' => [true];
+        yield 'something else failed' => [false];
     }
 
     #[Test]

@@ -89,7 +89,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $this->bring($this->worker(), InvocationState::Authorized);
         self::assertSame(1, $this->db->open()->executeStatement("UPDATE kc_ai_agent_checkpoint SET {$column} = ?", [$value]));
 
-        $this->expectException(CorruptRecordException::class);
+        $this->expectExceptionObject(CorruptRecordException::changedRow());
         $this->worker()->load($column === 'tenant_key' ? 'globex' : 'acme', 'inv-1');
     }
 

@@ -14,6 +14,7 @@ use KaririCode\AI\Agent\Tests\Support\Proposal;
 use KaririCode\AI\Agent\Tests\Support\TestDatabase;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
 
 /** Workers of one database that share a clock. An effect may take 20 seconds, and a lease is 30 long. */
 abstract class StoreTestCase extends TestCase
@@ -34,10 +35,10 @@ abstract class StoreTestCase extends TestCase
     }
 
     /** A worker of its own, with a session of its own. */
-    final protected function worker(): DatabaseCheckpoints
+    final protected function worker(?EventDispatcherInterface $listener = null): DatabaseCheckpoints
     {
         return new DatabaseCheckpoints(
-            writer: $this->db->open(),
+            writer: $this->db->open($listener),
             limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30),
             now: fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now),
         );

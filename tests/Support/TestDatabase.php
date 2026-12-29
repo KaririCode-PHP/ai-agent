@@ -8,6 +8,7 @@ use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Core\Connection\ConnectionFactory;
 use KaririCode\Database\DsnParser;
 use KaririCode\Database\ValueObject\ConnectionParams;
+use Psr\EventDispatcher\EventDispatcherInterface;
 
 /**
  * The database of the integration tests, with the empty tables of the library.
@@ -34,11 +35,13 @@ final readonly class TestDatabase
     }
 
     /** A session of its own, as each process of the application has one. */
-    public function open(): Connection
+    public function open(?EventDispatcherInterface $listener = null): Connection
     {
-        $connection = (new ConnectionFactory())->createConnection($this->params);
-        if ($this->file !== null) {
-            $connection->executeStatement('PRAGMA foreign_keys = ON');
+        $connection = (new ConnectionFactory(eventDispatcher: $listener))->createConnection($this->params);
+        if ($connection->nativeConnection() instanceof \PDO && $this->file !== null) {
+            // Not through the connection, whose listener counts the statements of the library. A commit waits for the
+            // disk only against a loss of power, and the processes of the tests just die.
+            $connection->nativeConnection()->exec('PRAGMA foreign_keys = ON; PRAGMA synchronous = OFF');
         }
 
         return $connection;
