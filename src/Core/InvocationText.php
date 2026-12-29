@@ -25,9 +25,4 @@ final class InvocationText
     {
         return preg_match('/\A[A-Za-z0-9._~-]{16,255}\z/', $value) === 1;
     }
-
-    public static function isDigest(string $value): bool
-    {
-        return preg_match('/\A[a-f0-9]{64}\z/', $value) === 1;
-    }
 }

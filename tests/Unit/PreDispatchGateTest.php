@@ -57,7 +57,7 @@ final class PreDispatchGateTest extends TestCase
     {
         yield 'another person' => [new Proposal(person: 'eve')];
         yield 'another tenant' => [new Proposal(tenant: 'globex')];
-        yield 'other arguments' => [new Proposal(arguments: '{"invoice":"43"}')];
+        yield 'other arguments' => [new Proposal(arguments: ['invoice' => '43'])];
     }
 
     #[Test]

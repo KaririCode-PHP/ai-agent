@@ -12,50 +12,56 @@ use PHPUnit\Framework\TestCase;
 
 final class InvocationTargetTest extends TestCase
 {
-    private const string DIGEST = 'bb3fabc4c555f0601ec17de4a73f086c92a06e2cd97d6e29a2e4fdfa75cce9b1';
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('invalid')]
+    public function refusesATextOfAnotherForm(string $action, string $resource, string $tool): void
+    {
+        self::assertNull(InvocationTarget::from(action: $action, resource: $resource, tool: $tool));
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function invalid(): iterable
+    {
+        yield 'no action' => ['', 'resource', 'tool'];
+        yield 'no resource' => ['action', '', 'tool'];
+        yield 'no tool' => ['action', 'resource', ''];
+        yield 'an action that is too long' => [str_repeat('😀', 129), 'resource', 'tool'];
+        yield 'a resource that is too long' => ['action', str_repeat('a', 513), 'tool'];
+        yield 'a tool that is too long' => ['action', 'resource', str_repeat('a', 129)];
+        yield 'an action that is not UTF-8' => ["\xFF", 'resource', 'tool'];
+        yield 'an action with a line break' => ["pay\nrefund", 'resource', 'tool'];
+        yield 'a resource with a NUL' => ['action', "invoice/42\0", 'tool'];
+        yield 'a tool with an escape character' => ['action', 'resource', "tool\x1B[2J"];
+    }
+
+    #[Test]
+    public function acceptsTheLongestTexts(): void
+    {
+        $target = InvocationTarget::from(action: str_repeat('😀', 128), resource: str_repeat('é', 512), tool: str_repeat('ß', 128));
+
+        self::assertSame([str_repeat('😀', 128), str_repeat('é', 512), str_repeat('ß', 128)], [$target?->action, $target?->resource, $target?->tool]);
+    }
 
     #[Test]
     #[Group('fail-closed')]
-    #[DataProvider('invalidTargets')]
-    public function refusesMalformedBoundaries(string $action, string $resource, string $tool, string $digest): void
+    #[DataProvider('others')]
+    public function isTheSameOnlyWhenAllThreeAre(string $action, string $resource, string $tool, bool $same): void
     {
-        self::assertNull(InvocationTarget::fromDigest(action: $action, resource: $resource, tool: $tool, argumentsDigest: $digest));
-    }
+        $target = InvocationTarget::from(action: 'invoice.pay', resource: 'invoice/42', tool: 'billing.pay_invoice');
+        $other = InvocationTarget::from(action: $action, resource: $resource, tool: $tool);
 
-    /** @return iterable<string, array{string, string, string, string}> */
-    public static function invalidTargets(): iterable
-    {
-        yield 'action missing' => ['', 'resource', 'tool', self::DIGEST];
-        yield 'resource missing' => ['action', '', 'tool', self::DIGEST];
-        yield 'tool missing' => ['action', 'resource', '', self::DIGEST];
-        yield 'action oversized' => [str_repeat('a', 129), 'resource', 'tool', self::DIGEST];
-        yield 'resource oversized' => ['action', str_repeat('a', 513), 'tool', self::DIGEST];
-        yield 'tool oversized' => ['action', 'resource', str_repeat('a', 129), self::DIGEST];
-        yield 'invalid Unicode' => ["\xFF", 'resource', 'tool', self::DIGEST];
-        yield 'very long Unicode' => [str_repeat('😀', 129), 'resource', 'tool', self::DIGEST];
-        yield 'action with a line break' => ["pay\nrefund", 'resource', 'tool', self::DIGEST];
-        yield 'resource with a NUL' => ['action', "invoice/42\0", 'tool', self::DIGEST];
-        yield 'tool with an escape character' => ['action', 'resource', "tool\x1B[2J", self::DIGEST];
-        yield 'short digest' => ['action', 'resource', 'tool', str_repeat('a', 63)];
-        yield 'long digest' => ['action', 'resource', 'tool', str_repeat('a', 65)];
-        yield 'uppercase digest' => ['action', 'resource', 'tool', strtoupper(self::DIGEST)];
-        yield 'linefeed digest' => ['action', 'resource', 'tool', substr(self::DIGEST, 0, 63) . "\n"];
-        yield 'nonhex digest' => ['action', 'resource', 'tool', str_repeat('x', 64)];
-    }
-
-    #[Test]
-    public function acceptsInclusiveUnicodeCharacterLimits(): void
-    {
-        $target = InvocationTarget::fromDigest(
-            action: str_repeat('😀', 128),
-            resource: str_repeat('😀', 512),
-            tool: str_repeat('😀', 128),
-            argumentsDigest: self::DIGEST,
-        );
         self::assertNotNull($target);
-        self::assertSame(str_repeat('😀', 128), $target->action);
-        self::assertSame(str_repeat('😀', 512), $target->resource);
-        self::assertSame(str_repeat('😀', 128), $target->tool);
-        self::assertTrue($target->equals($target));
+        self::assertNotNull($other);
+        self::assertSame($same, $target->equals($other));
+    }
+
+    /** @return iterable<string, array{string, string, string, bool}> */
+    public static function others(): iterable
+    {
+        yield 'the same' => ['invoice.pay', 'invoice/42', 'billing.pay_invoice', true];
+        yield 'another action' => ['invoice.refund', 'invoice/42', 'billing.pay_invoice', false];
+        yield 'another resource' => ['invoice.pay', 'invoice/43', 'billing.pay_invoice', false];
+        yield 'another tool' => ['invoice.pay', 'invoice/42', 'billing.refund_invoice', false];
     }
 }

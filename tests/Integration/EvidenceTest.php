@@ -270,7 +270,7 @@ final class EvidenceTest extends StoreTestCase
     public function evidenceForAnotherRequestOrForNothingEndsNothing(): void
     {
         $unknown = $this->bring($this->worker(), InvocationState::Unknown);
-        $other = (new Proposal(arguments: '{"invoice":"43"}'))->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
+        $other = (new Proposal(arguments: ['invoice' => '43']))->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
         $gone = (new Proposal(invocation: 'inv-9'))->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 1);
 
         self::assertSame(PersistenceOutcome::Conflict, $this->worker()->reconcile($other, self::evidence('receipt-981')));

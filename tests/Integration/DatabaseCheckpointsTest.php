@@ -12,12 +12,12 @@ use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
-use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
 use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+use KaririCode\AI\Agent\ValueObject\InvocationProposal;
 use KaririCode\AI\Agent\ValueObject\InvocationTarget;
 use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
 use KaririCode\Database\Exception\QueryException;
@@ -59,20 +59,12 @@ final class DatabaseCheckpointsTest extends StoreTestCase
             idempotencyKey: str_repeat('k', 255),
             attemptId: str_repeat('語', 128),
         );
-        $target = InvocationTarget::fromDigest(
-            action: str_repeat('😀', 128),
-            resource: str_repeat('😀', 512),
-            tool: str_repeat('ß', 128),
-            argumentsDigest: hash('sha256', '{}'),
-        );
+        $target = InvocationTarget::from(action: str_repeat('😀', 128), resource: str_repeat('😀', 512), tool: str_repeat('ß', 128));
         self::assertNotNull($identity);
         self::assertNotNull($target);
-        $binding = AuthorizationBinding::capture(
-            context: new SyntheticContext(new SyntheticIdentity(str_repeat('ã', 128), str_repeat('😀', 128))),
-            target: $target,
-            expiresAt: new DateTimeImmutable('9999-12-31 23:59:59.999999 UTC'),
-            at: new DateTimeImmutable('@0'),
-        );
+        $proposal = InvocationProposal::from(identity: $identity, target: $target, arguments: [], expiresAt: new DateTimeImmutable('9999-12-31 23:59:59.999999 UTC'));
+        self::assertNotNull($proposal);
+        $binding = AuthorizationBinding::of(new SyntheticIdentity(str_repeat('ã', 128), str_repeat('😀', 128)), $proposal);
         self::assertNotNull($binding);
         $proposed = InvocationCheckpoint::proposed($identity, $binding);
 
@@ -146,7 +138,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $this->bring($worker, InvocationState::Authorized);
-        $other = (new Proposal(arguments: '{"invoice":"43"}'))->checkpoint()->after(InvocationState::Authorized);
+        $other = (new Proposal(arguments: ['invoice' => '43']))->checkpoint()->after(InvocationState::Authorized);
 
         self::assertNotNull($other);
         self::assertNull($worker->claim($other));

@@ -51,7 +51,7 @@ final class StoredCheckpoint
             'target_action' => $checkpoint->binding->target->action,
             'target_resource' => $checkpoint->binding->target->resource,
             'target_tool' => $checkpoint->binding->target->tool,
-            'arguments_digest' => $checkpoint->binding->target->argumentsDigest,
+            'arguments_digest' => $checkpoint->binding->argumentsDigest,
             'expires_at' => self::micros($checkpoint->binding->expiresAt),
         ];
     }
@@ -79,12 +79,12 @@ final class StoredCheckpoint
             'action' => $text('target_action'),
             'resource' => $text('target_resource'),
             'tool' => $text('target_tool'),
-            'argumentsDigest' => $text('arguments_digest'),
         ]);
         $binding = self::build(AuthorizationBinding::class, [
             'actorId' => $text('actor_id'),
             'tenantId' => $text('tenant_id'),
             'target' => $target,
+            'argumentsDigest' => $text('arguments_digest'),
             'expiresAt' => self::time($number('expires_at')),
         ]);
         $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(

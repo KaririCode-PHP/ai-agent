@@ -26,8 +26,9 @@ use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
  * ```php
  * use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
  * use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+ * use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+ * use KaririCode\AI\Agent\ValueObject\InvocationProposal;
  * use KaririCode\AI\Agent\ValueObject\InvocationTarget;
- * use KaririCode\Contract\Context\ContextStorage;
  * use KaririCode\Contract\Security\Identity;
  *
  * $ana = new class implements Identity {
@@ -43,18 +44,18 @@ use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
  *     }
  *     public function isAnonymous(): bool { return false; }
  * };
- * $context = new class implements ContextStorage {
- *     private array $values = [];
- *     public function store(string $type, object $value): void { $this->values[$type] = $value; }
- *     public function find(string $type): ?object { return $this->values[$type] ?? null; }
- *     public function clear(): void { $this->values = []; }
- * };
- * $context->store(Identity::class, $ana);
- *
  * $now = static fn () => new DateTimeImmutable('2026-12-28 12:00:00');
- * $digest = hash('sha256', '{"cents":990}');
- * $target = InvocationTarget::fromDigest('refund', 'order/42', 'refund_order', $digest);
- * $binding = AuthorizationBinding::capture($context, $target, $now()->modify('+5 minutes'), $now());
+ * $binding = AuthorizationBinding::of($ana, InvocationProposal::from(
+ *     identity: InvocationIdentity::from(
+ *         invocationId: 'inv-1',
+ *         correlationId: 'question-7',
+ *         idempotencyKey: 'refund-42-42-42-42',
+ *         attemptId: 'attempt-1',
+ *     ),
+ *     target: InvocationTarget::from(action: 'refund', resource: 'order/42', tool: 'refund_order'),
+ *     arguments: ['cents' => 990],
+ *     expiresAt: $now()->modify('+5 minutes'),
+ * ));
  * assert($binding !== null);
  *
  * // refunds are open to the tenant acme until the binding expires
