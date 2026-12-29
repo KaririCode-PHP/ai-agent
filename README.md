@@ -57,7 +57,6 @@ One call of `InvocationExecutor::execute()` answers them and runs the effect.
   existing dependencies, not evidence of Agent admission.
 - Optional: `kariricode/database` ^5.2 for the store, which runs on SQLite, PostgreSQL, MySQL and MariaDB. The rest of
   the library needs no database.
-- Python 3.10+ for specification fixtures only; no production dependency is introduced.
 
 ## Installation
 
@@ -104,20 +103,6 @@ echo 'effect ', $limits->effectSeconds, ' s, lease ', $limits->leaseSeconds, ' s
 ```
 
 Expected output: `effect 10 s, lease 30 s`.
-
-### Contract fixtures
-
-Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r tests/requirements.txt
-python3 tests/validate_schemas.py
-```
-
-These commands exercise synthetic development fixtures without a provider account
-or production credentials.
 
 ## Limits
 
@@ -182,7 +167,6 @@ composer validate --strict
 composer install --no-interaction --no-plugins --no-scripts
 kcode --no-docker init
 composer docs-check
-python3 tests/validate_schemas.py
 ```
 
 The [CI workflow](.github/workflows/ci.yml) verifies the draft documentation
@@ -195,7 +179,6 @@ commit result; these documentation commands are not the full admission suite.
 - [Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md)
 - [ADR-001: Waiting is derived](docs/adr/ADR-001-derived-waiting.md)
 - [ADR-002: One attempt per invocation](docs/adr/ADR-002-one-attempt-per-invocation.md)
-- [Negative cases](tests/negative-cases.md)
 - [Traceability](tests/traceability.csv)
 - [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
 - [Admission plan](docs/quality/ADMISSION.md)
