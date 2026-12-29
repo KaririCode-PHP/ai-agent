@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Contract;
 
-use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\ValueObject\Dispatch;
 use KaririCode\AI\Agent\ValueObject\InvocationCheckpoint;
@@ -56,7 +56,7 @@ interface CheckpointStore
      *
      * @phpstan-impure
      */
-    public function commit(InvocationCheckpoint $held, InvocationObservation $fact, ?string $reference = null): ?InvocationCheckpoint;
+    public function commit(InvocationCheckpoint $held, InvocationState $next, ?string $reference = null): ?InvocationCheckpoint;
 
     /**
      * Claims the dispatch of an authorized invocation that this worker holds.

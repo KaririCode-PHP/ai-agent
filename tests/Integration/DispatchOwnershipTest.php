@@ -6,7 +6,6 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Core\PreDispatchGate;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PreDispatchDecision;
 use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
@@ -37,7 +36,7 @@ final class DispatchOwnershipTest extends StoreTestCase
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('ends')]
-    public function aWorkerThatTookOverCannotSayHowTheDispatchEnded(InvocationObservation $end): void
+    public function aWorkerThatTookOverCannotSayHowTheDispatchEnded(InvocationState $end): void
     {
         $running = $this->bring($this->worker(), InvocationState::Running);
         $this->now = 130;
@@ -52,7 +51,7 @@ final class DispatchOwnershipTest extends StoreTestCase
 
     #[Test]
     #[DataProvider('ends')]
-    public function theClaimantSaysHowItEndedAlsoAfterItsLease(InvocationObservation $end): void
+    public function theClaimantSaysHowItEndedAlsoAfterItsLease(InvocationState $end): void
     {
         $claimant = $this->worker();
         $running = $this->bring($claimant, InvocationState::Running);
@@ -65,7 +64,7 @@ final class DispatchOwnershipTest extends StoreTestCase
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('ends')]
-    public function aClaimantThatLostTheDispatchWritesNothing(InvocationObservation $end): void
+    public function aClaimantThatLostTheDispatchWritesNothing(InvocationState $end): void
     {
         $claimant = $this->worker();
         $running = $this->bring($claimant, InvocationState::Running);
@@ -79,22 +78,22 @@ final class DispatchOwnershipTest extends StoreTestCase
     #[Test]
     #[Group('fail-closed')]
     #[DataProvider('ends')]
-    public function aDispatchThatNobodyClaimedHasNoEndOfAnEffect(InvocationObservation $end): void
+    public function aDispatchThatNobodyClaimedHasNoEndOfAnEffect(InvocationState $end): void
     {
         $worker = $this->worker();
         $authorized = $this->bring($worker, InvocationState::Authorized);
         $next = $worker->commit($authorized, $end);
 
-        self::assertSame($end === InvocationObservation::DispatchProvenAbsent ? InvocationState::CancelledLocal : null, $next?->state);
+        self::assertSame($end === InvocationState::CancelledLocal ? InvocationState::CancelledLocal : null, $next?->state);
     }
 
-    /** @return iterable<string, array{InvocationObservation}> */
+    /** @return iterable<string, array{InvocationState}> */
     public static function ends(): iterable
     {
-        yield 'succeeded' => [InvocationObservation::CompletionVerified];
-        yield 'failed' => [InvocationObservation::FailureCertain];
-        yield 'not sent' => [InvocationObservation::DispatchProvenAbsent];
-        yield 'cancelled by the provider' => [InvocationObservation::RemoteCancellationConfirmed];
+        yield 'succeeded' => [InvocationState::Succeeded];
+        yield 'failed' => [InvocationState::Failed];
+        yield 'not sent' => [InvocationState::CancelledLocal];
+        yield 'cancelled by the provider' => [InvocationState::CancelledRemote];
     }
 
     #[Test]

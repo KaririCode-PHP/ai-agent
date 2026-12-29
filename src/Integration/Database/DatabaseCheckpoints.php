@@ -7,7 +7,6 @@ namespace KaririCode\AI\Agent\Integration\Database;
 use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\CheckpointStore;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
@@ -124,20 +123,20 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     }
 
     #[\Override]
-    public function commit(InvocationCheckpoint $held, InvocationObservation $fact, ?string $reference = null): ?InvocationCheckpoint
+    public function commit(InvocationCheckpoint $held, InvocationState $next, ?string $reference = null): ?InvocationCheckpoint
     {
         $this->refuseOpenTransaction();
-        $isStep = $fact !== InvocationObservation::DispatchClaimed && $held->state !== InvocationState::Unknown;
-        $next = $isStep ? $held->after($fact, $reference) : null;
+        $isStep = $next !== InvocationState::Running && $held->state !== InvocationState::Unknown;
+        $changed = $isStep ? $held->after($next, $reference) : null;
 
-        return $next !== null && $this->replace(from: $held, to: $next, at: ($this->now)()) ? $next : null;
+        return $changed !== null && $this->replace(from: $held, to: $changed, at: ($this->now)()) ? $changed : null;
     }
 
     #[\Override]
     public function claim(InvocationCheckpoint $authorized): ?Dispatch
     {
         $this->refuseOpenTransaction();
-        $running = $authorized->after(InvocationObservation::DispatchClaimed);
+        $running = $authorized->after(InvocationState::Running);
         // Read the clock before the write: the lease and the deadline then start together, also when the write is slow.
         $at = ($this->now)();
 
@@ -184,8 +183,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
             return PersistenceOutcome::Conflict;
         }
 
-        $ended = $stored->after($evidence->happened ? InvocationObservation::ReconciledSuccess : InvocationObservation::ReconciledAbsence, $evidence->reference);
-        if ($ended === null && !$stored->state->isTerminal()) {
+        if ($stored->state !== InvocationState::Unknown && !$stored->state->isTerminal()) {
             return PersistenceOutcome::Conflict;
         }
 
@@ -193,6 +191,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         if (!$this->evidence->keep(invocation: $stored, evidence: $evidence, at: $at)) {
             return PersistenceOutcome::Denied;
         }
+        $ended = $stored->after($evidence->happened ? InvocationState::Succeeded : InvocationState::Failed, $evidence->reference);
         if ($ended === null) {
             return $evidence->happened === ($stored->state === InvocationState::Succeeded) ? PersistenceOutcome::Replayed : PersistenceOutcome::Conflict;
         }

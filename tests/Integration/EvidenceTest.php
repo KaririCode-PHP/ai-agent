@@ -6,7 +6,6 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
@@ -130,7 +129,7 @@ final class EvidenceTest extends StoreTestCase
         }];
         yield 'as the id that its effect returned' => [static function (self $test): void {
             $worker = $test->worker();
-            $worker->commit($test->bring($worker, InvocationState::Running), InvocationObservation::CompletionVerified, 'receipt-981');
+            $worker->commit($test->bring($worker, InvocationState::Running), InvocationState::Succeeded, 'receipt-981');
         }];
     }
 
@@ -175,7 +174,7 @@ final class EvidenceTest extends StoreTestCase
     public function theIdThatAnEffectReturnedIsAlsoEvidenceForIt(): void
     {
         $worker = $this->worker();
-        $ended = $worker->commit($this->bring($worker, InvocationState::Running), InvocationObservation::CompletionVerified, 'receipt-981');
+        $ended = $worker->commit($this->bring($worker, InvocationState::Running), InvocationState::Succeeded, 'receipt-981');
 
         self::assertNotNull($ended);
         self::assertSame(PersistenceOutcome::Replayed, $worker->reconcile($ended, self::evidence('receipt-981')));
@@ -188,7 +187,7 @@ final class EvidenceTest extends StoreTestCase
         $worker = $this->worker();
         $running = $this->bring($worker, InvocationState::Running, self::anotherPayment());
 
-        self::assertSame(InvocationState::Succeeded, $worker->commit($running, InvocationObservation::CompletionVerified, 'receipt-981')?->state);
+        self::assertSame(InvocationState::Succeeded, $worker->commit($running, InvocationState::Succeeded, 'receipt-981')?->state);
     }
 
     #[Test]

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\ValueObject;
 
-use KaririCode\AI\Agent\Core\InvocationLifecycle;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 
 /**
@@ -42,26 +40,23 @@ final readonly class InvocationCheckpoint
         return new self(identity: $this->identity, binding: $this->binding, state: $state, revision: $revision, fence: $fence, reference: $reference);
     }
 
-    /** The record that follows a fact, with what proves it; null when the lifecycle does not allow the fact. */
-    public function after(InvocationObservation $fact, ?string $reference = null): ?self
+    /** The record of the next state, with what proves it; null when that state cannot follow. */
+    public function after(InvocationState $next, ?string $reference = null): ?self
     {
-        $state = (new InvocationLifecycle())->next($this->state, $fact);
-
-        return $state === null ? null : $this->stored(state: $state, revision: $this->revision + 1, fence: $this->fence, reference: $reference);
+        return $this->state->canBecome($next)
+            ? $this->stored(state: $next, revision: $this->revision + 1, fence: $this->fence, reference: $reference)
+            : null;
     }
 
     /**
      * The record of a worker that takes the invocation over. It knows only that
      * nothing was sent, when nobody had claimed the dispatch, and otherwise
-     * that nobody knows. A final state has no such record.
+     * that nobody knows. An end has no such record.
      */
     public function takenOver(): ?self
     {
-        $next = $this->after(match ($this->state) {
-            InvocationState::Running => InvocationObservation::OutcomeUncertain,
-            InvocationState::Unknown => InvocationObservation::ReconciliationEscalated,
-            default => InvocationObservation::DispatchProvenAbsent,
-        });
+        $mayHaveRun = \in_array($this->state, [InvocationState::Running, InvocationState::Unknown], true);
+        $next = $this->after($mayHaveRun ? InvocationState::Unknown : InvocationState::CancelledLocal);
 
         return $next?->stored(state: $next->state, revision: $next->revision, fence: $this->fence + 1);
     }

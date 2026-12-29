@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Unit;
 
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -15,10 +14,10 @@ use PHPUnit\Framework\TestCase;
 final class InvocationCheckpointTest extends TestCase
 {
     #[Test]
-    public function aFactLeadsToTheNextRecordOfTheSameInvocation(): void
+    public function theNextStateIsANewRecordOfTheSameInvocation(): void
     {
         $proposed = (new Proposal())->checkpoint();
-        $next = $proposed->after(InvocationObservation::AuthorizationVerified);
+        $next = $proposed->after(InvocationState::Authorized);
 
         self::assertSame([InvocationState::Proposed, 0, 1], [$proposed->state, $proposed->revision, $proposed->fence]);
         self::assertNotNull($next);
@@ -27,19 +26,19 @@ final class InvocationCheckpointTest extends TestCase
     }
 
     #[Test]
-    public function aFactCanNameWhatProvesIt(): void
+    public function anEndCanNameWhatProvesIt(): void
     {
         $running = (new Proposal())->checkpoint()->stored(state: InvocationState::Running, revision: 2, fence: 1);
 
-        self::assertSame('ledger-entry-77', $running->after(InvocationObservation::CompletionVerified, 'ledger-entry-77')?->reference);
-        self::assertNull($running->after(InvocationObservation::CompletionVerified)?->reference);
+        self::assertSame('ledger-entry-77', $running->after(InvocationState::Succeeded, 'ledger-entry-77')?->reference);
+        self::assertNull($running->after(InvocationState::Succeeded)?->reference);
     }
 
     #[Test]
     #[Group('fail-closed')]
-    public function aFactThatDoesNotFitLeadsNowhere(): void
+    public function aStateThatCannotFollowHasNoRecord(): void
     {
-        self::assertNull((new Proposal())->checkpoint()->after(InvocationObservation::CompletionVerified));
+        self::assertNull((new Proposal())->checkpoint()->after(InvocationState::Succeeded));
     }
 
     #[Test]

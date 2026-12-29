@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Tests\Integration;
 
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
@@ -49,10 +48,10 @@ abstract class StoreTestCase extends TestCase
     {
         $held = $proposal->checkpoint();
         self::assertSame(PersistenceOutcome::Inserted, $worker->register($held));
-        foreach (self::steps($state) as $fact) {
-            $held = $fact === InvocationObservation::DispatchClaimed
+        foreach (self::steps($state) as $next) {
+            $held = $next === InvocationState::Running
                 ? $worker->claim($held)?->running
-                : $worker->commit($held, $fact);
+                : $worker->commit($held, $next);
             self::assertNotNull($held);
         }
         self::assertSame($state, $held->state);
@@ -70,21 +69,14 @@ abstract class StoreTestCase extends TestCase
         }
     }
 
-    /** @return list<InvocationObservation> */
+    /** @return list<InvocationState> the states between the proposal and this one, and this one */
     private static function steps(InvocationState $state): array
     {
-        $claimed = [InvocationObservation::AuthorizationVerified, InvocationObservation::DispatchClaimed];
-
         return match ($state) {
             InvocationState::Proposed => [],
-            InvocationState::Authorized => [InvocationObservation::AuthorizationVerified],
-            InvocationState::Denied => [InvocationObservation::AuthorizationDenied],
-            InvocationState::CancelledLocal => [InvocationObservation::DispatchProvenAbsent],
-            InvocationState::Running => $claimed,
-            InvocationState::Succeeded => [...$claimed, InvocationObservation::CompletionVerified],
-            InvocationState::Failed => [...$claimed, InvocationObservation::FailureCertain],
-            InvocationState::CancelledRemote => [...$claimed, InvocationObservation::RemoteCancellationConfirmed],
-            InvocationState::Unknown => [...$claimed, InvocationObservation::OutcomeUncertain],
+            InvocationState::Authorized, InvocationState::Denied, InvocationState::CancelledLocal => [$state],
+            InvocationState::Running => [InvocationState::Authorized, $state],
+            default => [InvocationState::Authorized, InvocationState::Running, $state],
         };
     }
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace KaririCode\AI\Agent\Enum;
 
 /**
- * The nine values of the invocation wire contract.
+ * What is known about an invocation. docs/architecture/INVOCATION_LIFECYCLE.md says what each state means.
  *
  * @internal
  */
@@ -28,5 +28,17 @@ enum InvocationState: string
             self::CancelledLocal, self::CancelledRemote => true,
             self::Proposed, self::Authorized, self::Running, self::Unknown => false,
         };
+    }
+
+    /** Whether this state can follow. The document says who may make the change. */
+    public function canBecome(self $next): bool
+    {
+        return \in_array($next, match ($this) {
+            self::Proposed => [self::Authorized, self::Denied, self::CancelledLocal],
+            self::Authorized => [self::Running, self::Denied, self::CancelledLocal],
+            self::Running => [self::Succeeded, self::Failed, self::CancelledLocal, self::CancelledRemote, self::Unknown],
+            self::Unknown => [self::Unknown, self::Succeeded, self::Failed],
+            self::Succeeded, self::Failed, self::Denied, self::CancelledLocal, self::CancelledRemote => [],
+        }, true);
     }
 }

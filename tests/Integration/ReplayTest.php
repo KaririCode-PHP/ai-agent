@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace KaririCode\AI\Agent\Tests\Integration;
 
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
@@ -41,7 +40,7 @@ final class ReplayTest extends StoreTestCase
     public function theHolderNamesWhatProvesItsEnd(): void
     {
         $worker = $this->worker();
-        $worker->commit($this->bring($worker, InvocationState::Running), InvocationObservation::CompletionVerified, 'ledger-entry-77');
+        $worker->commit($this->bring($worker, InvocationState::Running), InvocationState::Succeeded, 'ledger-entry-77');
 
         self::assertSame('ledger-entry-77', $this->worker()->holder((new Proposal(invocation: 'inv-2', attempt: 'attempt-2'))->checkpoint())?->reference);
     }

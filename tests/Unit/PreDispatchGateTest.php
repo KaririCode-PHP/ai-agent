@@ -8,7 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\CheckpointStore;
 use KaririCode\AI\Agent\Core\PreDispatchGate;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
+use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PreDispatchDecision;
 use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
@@ -150,7 +150,7 @@ final class PreDispatchGateTest extends TestCase
      */
     private function decide(?CallbackPolicy $policy = null, ?Closure $claim = null, ?Proposal $live = null, ?Closure $now = null): PreDispatchDecision
     {
-        $authorized = (new Proposal())->checkpoint()->after(InvocationObservation::AuthorizationVerified);
+        $authorized = (new Proposal())->checkpoint()->after(InvocationState::Authorized);
         self::assertNotNull($authorized);
         $claim ??= static fn(InvocationCheckpoint $running): Dispatch => new Dispatch($running, new DateTimeImmutable('@120'));
         $now ??= fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now);

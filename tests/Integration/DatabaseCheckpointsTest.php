@@ -6,7 +6,6 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
-use KaririCode\AI\Agent\Enum\InvocationObservation;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
 use KaririCode\AI\Agent\Exception\CorruptRecordException;
@@ -122,7 +121,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $other = $this->worker();
 
         self::assertNull($other->claim($held));
-        self::assertNull($other->commit($held, InvocationObservation::DispatchProvenAbsent));
+        self::assertNull($other->commit($held, InvocationState::CancelledLocal));
         self::assertEquals($held, $other->load('acme', 'inv-1'));
         self::assertNotNull($holder->claim($held));
     }
@@ -133,10 +132,10 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $proposed = $this->bring($worker, InvocationState::Proposed);
-        $authorized = $worker->commit($proposed, InvocationObservation::AuthorizationVerified);
+        $authorized = $worker->commit($proposed, InvocationState::Authorized);
 
         self::assertNotNull($authorized);
-        self::assertNull($worker->commit($proposed, InvocationObservation::AuthorizationDenied));
+        self::assertNull($worker->commit($proposed, InvocationState::Denied));
         self::assertNull($worker->takeOver($proposed));
         self::assertEquals($authorized, $worker->load('acme', 'inv-1'));
     }
@@ -147,7 +146,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $this->bring($worker, InvocationState::Authorized);
-        $other = (new Proposal(arguments: '{"invoice":"43"}'))->checkpoint()->after(InvocationObservation::AuthorizationVerified);
+        $other = (new Proposal(arguments: '{"invoice":"43"}'))->checkpoint()->after(InvocationState::Authorized);
 
         self::assertNotNull($other);
         self::assertNull($worker->claim($other));
@@ -193,13 +192,13 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $authorized = $this->bring($worker, InvocationState::Authorized);
-        self::assertNull($worker->commit($authorized, InvocationObservation::DispatchClaimed));
+        self::assertNull($worker->commit($authorized, InvocationState::Running));
         self::assertEquals($authorized, $worker->load('acme', 'inv-1'));
 
-        $unknown = $worker->commit($worker->claim($authorized)->running ?? $authorized, InvocationObservation::OutcomeUncertain);
+        $unknown = $worker->commit($worker->claim($authorized)->running ?? $authorized, InvocationState::Unknown);
         self::assertNotNull($unknown);
-        foreach ([InvocationObservation::ReconciledSuccess, InvocationObservation::ReconciledAbsence, InvocationObservation::ReconciliationEscalated] as $fact) {
-            self::assertNull($worker->commit($unknown, $fact));
+        foreach ([InvocationState::Succeeded, InvocationState::Failed, InvocationState::Unknown] as $next) {
+            self::assertNull($worker->commit($unknown, $next));
         }
         self::assertEquals($unknown, $worker->load('acme', 'inv-1'));
     }
@@ -246,7 +245,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $holder = $this->worker();
         $proposed = $this->bring($holder, InvocationState::Proposed);
         $this->now = 125;
-        $authorized = $holder->commit($proposed, InvocationObservation::AuthorizationVerified);
+        $authorized = $holder->commit($proposed, InvocationState::Authorized);
         self::assertNotNull($authorized);
         $this->now = 150;
         $running = $holder->claim($authorized)?->running;
@@ -277,7 +276,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     {
         $worker = $this->worker();
         $running = $this->bring($worker, InvocationState::Running);
-        $ended = $worker->commit($running, InvocationObservation::CompletionVerified, 'ledger-entry-77');
+        $ended = $worker->commit($running, InvocationState::Succeeded, 'ledger-entry-77');
 
         self::assertSame('ledger-entry-77', $ended?->reference);
         self::assertEquals($ended, $this->worker()->load('acme', 'inv-1'));
@@ -289,11 +288,11 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $worker = $this->worker();
         $proposed = $this->bring($worker, InvocationState::Proposed);
         $this->now = 101;
-        $authorized = $worker->commit($proposed, InvocationObservation::AuthorizationVerified) ?? $proposed;
+        $authorized = $worker->commit($proposed, InvocationState::Authorized) ?? $proposed;
         $this->now = 102;
         $running = $worker->claim($authorized)->running ?? $authorized;
         $this->now = 103;
-        $unknown = $worker->commit($running, InvocationObservation::OutcomeUncertain) ?? $running;
+        $unknown = $worker->commit($running, InvocationState::Unknown) ?? $running;
         self::assertEquals([100, 101, 102, 103, null], $this->times());
 
         $this->now = 140;
@@ -361,8 +360,8 @@ final class DatabaseCheckpointsTest extends StoreTestCase
 
         self::assertNull($worker->takeOver($held));
         self::assertNull($worker->claim($held));
-        foreach (InvocationObservation::cases() as $fact) {
-            self::assertNull($worker->commit($held, $fact));
+        foreach (InvocationState::cases() as $next) {
+            self::assertNull($worker->commit($held, $next));
         }
         $worker->reconcile($held, $evidence);
         self::assertEquals($held, $worker->load('acme', 'inv-1'));
@@ -400,7 +399,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         self::assertNotNull($evidence);
 
         yield 'register' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store): mixed => $store->register((new Proposal(invocation: 'inv-2', key: 'invoice-43-43-43-43', attempt: 'attempt-2'))->checkpoint())];
-        yield 'commit' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->commit($held, InvocationObservation::AuthorizationVerified)];
+        yield 'commit' => [InvocationState::Proposed, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->commit($held, InvocationState::Authorized)];
         yield 'claim' => [InvocationState::Authorized, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->claim($held)];
         yield 'take over' => [InvocationState::Running, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->takeOver($held)];
         yield 'reconcile' => [InvocationState::Unknown, static fn(DatabaseCheckpoints $store, InvocationCheckpoint $held): mixed => $store->reconcile($held, $evidence)];
@@ -417,7 +416,7 @@ final class DatabaseCheckpointsTest extends StoreTestCase
 
         foreach ([
             static fn(): mixed => $worker->register((new Proposal(invocation: 'inv-2'))->checkpoint()),
-            static fn(): mixed => $worker->commit($authorized, InvocationObservation::DispatchProvenAbsent),
+            static fn(): mixed => $worker->commit($authorized, InvocationState::CancelledLocal),
             static fn(): mixed => $worker->claim($authorized),
             static fn(): mixed => $worker->takeOver($authorized),
         ] as $write) {
