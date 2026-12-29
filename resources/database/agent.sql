@@ -28,6 +28,7 @@ CREATE TABLE kc_ai_agent_checkpoint (
     phase VARCHAR(24) NOT NULL,
     revision BIGINT NOT NULL CHECK (revision >= 0),
     fence BIGINT NOT NULL CHECK (fence > 0),
+    reference VARCHAR(255),
     lease_owner CHAR(32) NOT NULL,
     lease_until BIGINT,
     proposed_at BIGINT NOT NULL,

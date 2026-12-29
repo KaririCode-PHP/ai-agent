@@ -28,6 +28,7 @@ final class StoredCheckpointTest extends TestCase
         $record = (new Proposal())->checkpoint()->stored(state: InvocationState::Unknown, revision: 3, fence: 2);
 
         self::assertEquals($record, StoredCheckpoint::restore(self::row()));
+        self::assertSame('ledger-entry-77', StoredCheckpoint::restore([...self::row(), 'phase' => 'succeeded', 'reference' => 'ledger-entry-77'])->reference);
     }
 
     #[Test]
@@ -51,7 +52,7 @@ final class StoredCheckpointTest extends TestCase
     /** @return iterable<string, array{string, mixed}> */
     public static function damages(): iterable
     {
-        foreach (self::row() as $column => $value) {
+        foreach (array_filter(self::row(), static fn(int|string|null $value): bool => $value !== null) as $column => $value) {
             yield "{$column} is missing" => [$column, null];
             yield "{$column} has another type" => [$column, \is_int($value) ? $value + 0.5 : 42];
         }
@@ -65,14 +66,15 @@ final class StoredCheckpointTest extends TestCase
         yield 'a target that is not one' => ['target_tool', ''];
         yield 'a digest that is not one' => ['arguments_digest', 'abc'];
         yield 'a state that does not exist' => ['phase', 'finished'];
+        yield 'a reference of another type' => ['reference', 77];
         yield 'another hash' => ['binding_hash', str_repeat('0', 64)];
     }
 
-    /** @return array<string, int|string> */
+    /** @return array<string, int|string|null> */
     private static function row(): array
     {
         $record = (new Proposal())->checkpoint();
 
-        return [...StoredCheckpoint::keys($record), ...StoredCheckpoint::proposal($record), 'phase' => 'unknown', 'revision' => 3, 'fence' => 2];
+        return [...StoredCheckpoint::keys($record), ...StoredCheckpoint::proposal($record), 'phase' => 'unknown', 'revision' => 3, 'fence' => 2, 'reference' => null];
     }
 }

@@ -39,9 +39,11 @@ interface CheckpointStore
      * Writes the next step of an invocation that this worker holds. A claim and
      * evidence are not steps: they have methods of their own.
      *
+     * @param ?string $reference an id that the effect returned, which proves how it ended
+     *
      * @phpstan-impure
      */
-    public function commit(InvocationCheckpoint $held, InvocationObservation $fact): ?InvocationCheckpoint;
+    public function commit(InvocationCheckpoint $held, InvocationObservation $fact, ?string $reference = null): ?InvocationCheckpoint;
 
     /**
      * Claims the dispatch of an authorized invocation that this worker holds.

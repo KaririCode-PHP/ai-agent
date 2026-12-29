@@ -27,6 +27,15 @@ final class InvocationCheckpointTest extends TestCase
     }
 
     #[Test]
+    public function aFactCanNameWhatProvesIt(): void
+    {
+        $running = (new Proposal())->checkpoint()->stored(state: InvocationState::Running, revision: 2, fence: 1);
+
+        self::assertSame('ledger-entry-77', $running->after(InvocationObservation::CompletionVerified, 'ledger-entry-77')?->reference);
+        self::assertNull($running->after(InvocationObservation::CompletionVerified)?->reference);
+    }
+
+    #[Test]
     #[Group('fail-closed')]
     public function aFactThatDoesNotFitLeadsNowhere(): void
     {

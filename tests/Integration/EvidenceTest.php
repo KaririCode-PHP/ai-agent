@@ -24,7 +24,8 @@ final class EvidenceTest extends StoreTestCase
         $worker = $this->worker();
 
         self::assertSame(PersistenceOutcome::Saved, $worker->reconcile($unknown, self::receipt($says)));
-        self::assertSame($end, $worker->load('acme', 'inv-1')?->state);
+        $ended = $worker->load('acme', 'inv-1');
+        self::assertSame([$end, 'receipt-981'], [$ended?->state, $ended?->reference]);
     }
 
     /** @return iterable<string, array{InvocationObservation, InvocationState}> */

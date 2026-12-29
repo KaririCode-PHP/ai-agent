@@ -87,7 +87,12 @@ final class StoredCheckpoint
             throw CorruptRecordException::changedRow();
         }
 
-        $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(state: $state, revision: $number('revision'), fence: $number('fence'));
+        $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(
+            state: $state,
+            revision: $number('revision'),
+            fence: $number('fence'),
+            reference: isset($row['reference']) ? $text('reference') : null,
+        );
         foreach (self::keys($checkpoint) as $column => $expected) {
             if ($text($column) !== $expected) {
                 throw CorruptRecordException::changedRow();

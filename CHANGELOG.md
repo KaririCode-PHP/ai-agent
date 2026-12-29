@@ -14,6 +14,6 @@ The first release.
 - A gate compares that binding with the live context and asks the policy again just before the effect.
 - A store for SQLite, PostgreSQL, MySQL and MariaDB keeps one row for each invocation and lets one worker claim its
   dispatch. It needs `kariricode/database`, which is optional.
-- A row holds what another process needs to go on after a crash. It never holds the arguments, the result of the effect
-  or the text of a failure.
+- A row holds what another process needs to go on after a crash, the time of each state, and a reference to what proves
+  the end. It never holds the arguments, the result of the effect or the text of a failure.
 - An outcome that nobody knows stays `unknown` until evidence ends it.

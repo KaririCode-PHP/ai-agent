@@ -15,6 +15,9 @@ use KaririCode\AI\Agent\Lifecycle\InvocationState;
  * over counts the fence. A store writes the next record only when it still
  * holds the revision and the fence of this one.
  *
+ * An invocation that ended can have a reference to what proves its end: an id
+ * that the effect returned, or the evidence.
+ *
  * @internal
  */
 final readonly class InvocationCheckpoint
@@ -25,6 +28,7 @@ final readonly class InvocationCheckpoint
         public InvocationState $state,
         public int $revision,
         public int $fence,
+        public ?string $reference = null,
     ) {}
 
     public static function proposed(InvocationIdentity $identity, AuthorizationBinding $binding): self
@@ -33,17 +37,17 @@ final readonly class InvocationCheckpoint
     }
 
     /** The same invocation, as a store keeps it. */
-    public function stored(InvocationState $state, int $revision, int $fence): self
+    public function stored(InvocationState $state, int $revision, int $fence, ?string $reference = null): self
     {
-        return new self(identity: $this->identity, binding: $this->binding, state: $state, revision: $revision, fence: $fence);
+        return new self(identity: $this->identity, binding: $this->binding, state: $state, revision: $revision, fence: $fence, reference: $reference);
     }
 
-    /** The record that follows a fact; null when the lifecycle does not allow it. */
-    public function after(InvocationObservation $fact): ?self
+    /** The record that follows a fact, with what proves it; null when the lifecycle does not allow the fact. */
+    public function after(InvocationObservation $fact, ?string $reference = null): ?self
     {
         $state = (new InvocationLifecycle())->next($this->state, $fact);
 
-        return $state === null ? null : $this->stored(state: $state, revision: $this->revision + 1, fence: $this->fence);
+        return $state === null ? null : $this->stored(state: $state, revision: $this->revision + 1, fence: $this->fence, reference: $reference);
     }
 
     /**

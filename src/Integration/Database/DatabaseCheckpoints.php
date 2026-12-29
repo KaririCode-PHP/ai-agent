@@ -97,11 +97,11 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     }
 
     #[\Override]
-    public function commit(InvocationCheckpoint $held, InvocationObservation $fact): ?InvocationCheckpoint
+    public function commit(InvocationCheckpoint $held, InvocationObservation $fact, ?string $reference = null): ?InvocationCheckpoint
     {
         $this->refuseOpenTransaction();
         $isStep = $fact !== InvocationObservation::DispatchClaimed && $held->state !== InvocationState::Unknown;
-        $next = $isStep ? $held->after($fact) : null;
+        $next = $isStep ? $held->after($fact, $reference) : null;
 
         return $next !== null && $this->replace(from: $held, to: $next, at: ($this->now)()) ? $next : null;
     }
@@ -132,7 +132,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     public function reconcile(InvocationCheckpoint $unknown, ReconciliationRecord $evidence): PersistenceOutcome
     {
         $this->refuseOpenTransaction();
-        $ended = $unknown->after($evidence->observation);
+        $ended = $unknown->after($evidence->observation, $evidence->evidence);
 
         return $ended !== null && true === $this->writer->transactional(fn(): bool => $this->settle(from: $unknown, to: $ended, evidence: $evidence))
             ? PersistenceOutcome::Saved
@@ -152,11 +152,12 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
         $reached = ($ends ? 'ended' : $to->state->value) . '_at';
         $written = $this->execute(
             "UPDATE kc_ai_agent_checkpoint
-                SET phase = ?, revision = ?, fence = ?, lease_owner = ?, lease_until = ?, {$reached} = COALESCE({$reached}, ?)
+                SET phase = ?, revision = ?, fence = ?, reference = ?, lease_owner = ?, lease_until = ?, {$reached} = COALESCE({$reached}, ?)
                 WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ? AND fence = ?
                 AND " . ($holds ? 'lease_owner = ?' : 'lease_until <= ?'),
             [
-                $to->state->value, $to->revision, $to->fence, $this->owner, $ends ? null : $this->leaseFrom($at), StoredCheckpoint::micros($at),
+                $to->state->value, $to->revision, $to->fence, $to->reference,
+                $this->owner, $ends ? null : $this->leaseFrom($at), StoredCheckpoint::micros($at),
                 $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision, $from->fence,
                 $holds ? $this->owner : StoredCheckpoint::micros($at),
             ],
@@ -170,10 +171,10 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     {
         $keys = StoredCheckpoint::keys($from);
         $written = $this->execute(
-            'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, lease_until = NULL, ended_at = ?
+            'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, reference = ?, lease_until = NULL, ended_at = ?
                 WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ?',
             [
-                $to->state->value, $to->revision, StoredCheckpoint::micros(($this->now)()),
+                $to->state->value, $to->revision, $to->reference, StoredCheckpoint::micros(($this->now)()),
                 $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision,
             ],
         );

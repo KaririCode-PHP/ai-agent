@@ -284,6 +284,17 @@ final class DatabaseCheckpointsTest extends StoreTestCase
     }
 
     #[Test]
+    public function anEndKeepsTheReferenceThatProvesIt(): void
+    {
+        $worker = $this->worker();
+        $running = $this->bring($worker, InvocationState::Running);
+        $ended = $worker->commit($running, InvocationObservation::CompletionVerified, 'ledger-entry-77');
+
+        self::assertSame('ledger-entry-77', $ended?->reference);
+        self::assertEquals($ended, $this->worker()->load('acme', 'inv-1'));
+    }
+
+    #[Test]
     public function eachStateKeepsTheTimeWhenItWasReached(): void
     {
         $worker = $this->worker();
