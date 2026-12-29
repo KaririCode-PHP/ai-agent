@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
 use KaririCode\AI\Agent\Contract\CheckpointStore;
+use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
 use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\Enum\InvocationState;
 use KaririCode\AI\Agent\Enum\PersistenceOutcome;
@@ -23,10 +24,14 @@ use KaririCode\Contract\Context\ContextStorage;
 /**
  * Runs an effect that a model proposed, at most once, and records how it ended.
  *
- * One call stores the request, asks the policy, claims the dispatch, runs the
+ * execute() stores the request, asks the policy, claims the dispatch, runs the
  * effect with the arguments that were approved, and stores the end. The same
  * request under the same key never runs the effect again: its caller gets the
  * state. Something that prevents the effect is an answer and not an exception.
+ *
+ * recover() finds what a dead process left. A scheduler calls it, for example
+ * once a minute. It ends what was not sent, asks for evidence about the rest,
+ * and never runs an effect.
  *
  * The effect is a closure that calls the provider. It gets the arguments of the
  * proposal and a deadline. Give the provider a timeout that ends before the
@@ -38,26 +43,30 @@ use KaririCode\Contract\Context\ContextStorage;
  * for each thing that may happen once, such as the payment of invoice 42; not a
  * model, and not a new one for each click.
  *
- * Thread-safety: as safe as its store, its policy and its clock. One store is
- * one worker, so each process builds its own.
+ * Thread-safety: as safe as its store, its policy, its authority and its clock.
+ * One store is one worker, so each process builds its own.
  *
- * Side effects: writes to the store and runs the effect. No transaction is open
- * while the policy decides and while the effect runs.
+ * Side effects: writes to the store, and execute() runs the effect. No
+ * transaction is open while the policy decides, while the effect runs and while
+ * the authority asks the provider.
  *
  * Example:
  *
  * ```php
  * use Composer\InstalledVersions;
  * use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+ * use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
  * use KaririCode\AI\Agent\Core\InvocationExecutor;
  * use KaririCode\AI\Agent\Enum\ExecutionReason;
  * use KaririCode\AI\Agent\Enum\InvocationState;
  * use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+ * use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
  * use KaririCode\AI\Agent\ValueObject\EffectOutcome;
  * use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
  * use KaririCode\AI\Agent\ValueObject\InvocationLimits;
  * use KaririCode\AI\Agent\ValueObject\InvocationProposal;
  * use KaririCode\AI\Agent\ValueObject\InvocationTarget;
+ * use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
  * use KaririCode\Contract\Context\ContextStorage;
  * use KaririCode\Contract\Security\Identity;
  * use KaririCode\Database\Core\Connection\ConnectionFactory;
@@ -89,12 +98,23 @@ use KaririCode\Contract\Context\ContextStorage;
  *         return $person->hasRole('accountant') && $proposal->target->action === 'invoice.pay';
  *     }
  * };
+ * $provider = new class implements ReconciliationAuthority {
+ *     public function lookup(InvocationIdentity $identity, AuthorizationBinding $binding): ?ReconciliationRecord
+ *     {
+ *         return null;                                   // asks the provider for the payment of this attempt
+ *     }
+ * };
  *
  * $db = (new ConnectionFactory())->createConnection(new ConnectionParams(driver: 'pdo_sqlite'));
  * $tables = InstalledVersions::getInstallPath('kariricode/ai-agent') . '/resources/database/agent.sql';
  * $db->executeStatement((string) file_get_contents($tables));
  * $now = static fn () => new DateTimeImmutable();
- * $executor = new InvocationExecutor(new DatabaseCheckpoints($db, new InvocationLimits(), $now), $accountants, $now);
+ * $executor = new InvocationExecutor(
+ *     store: new DatabaseCheckpoints($db, new InvocationLimits(), $now),
+ *     policy: $accountants,
+ *     authority: $provider,
+ *     now: $now,
+ * );
  *
  * $proposal = InvocationProposal::from(
  *     identity: InvocationIdentity::from(
@@ -118,9 +138,12 @@ use KaririCode\Contract\Context\ContextStorage;
  * $second = $executor->execute($context, $proposal, $pay);
  * assert($second->reason === ExecutionReason::Repeated && $second->state === InvocationState::Succeeded);
  * assert($second->result === null && $second->reference === 'receipt-981');
+ *
+ * // in the scheduler, and here no process died
+ * assert($executor->recover(100) === 0);
  * ```
  *
- * References: KC-AI-011-R01, R02, R06, R07; ADR-002; INVOCATION_LIFECYCLE.md.
+ * References: KC-AI-011-R01, R02, R05, R06, R07; ADR-002; INVOCATION_LIFECYCLE.md.
  *
  * @experimental
  */
@@ -130,6 +153,7 @@ final readonly class InvocationExecutor
     public function __construct(
         private CheckpointStore $store,
         private AuthorizationPolicy $policy,
+        private ReconciliationAuthority $authority,
         private Closure $now,
     ) {}
 
@@ -172,6 +196,46 @@ final readonly class InvocationExecutor
             $registered === null => new ExecutionResult($next),
             default => $this->refuse($registered, $next),
         };
+    }
+
+    /**
+     * Goes on with what other workers left: the invocations whose lease ended, the one that waits longest first.
+     *
+     * @param int $limit how many it may take
+     *
+     * @return int how many it took; when that is less than the limit, nothing is left for now
+     *
+     * @phpstan-impure
+     *
+     * @throws CorruptRecordException   a record is damaged; the next call goes on with the others
+     * @throws OpenTransactionException the connection of the store has an open transaction
+     * @throws \Throwable               the store failed, and nobody knows what is left
+     */
+    public function recover(int $limit): int
+    {
+        $count = 0;
+        while ($count < $limit && ($taken = $this->store->takeOver()) !== null) {
+            ++$count;
+            if ($taken->state === InvocationState::Unknown) {
+                $this->reconcile($taken);
+            }
+        }
+
+        return $count;
+    }
+
+    /** Asks for evidence once. Without it the invocation stays unknown until the next pass. */
+    private function reconcile(InvocationCheckpoint $unknown): void
+    {
+        try {
+            $evidence = $this->authority->lookup($unknown->identity, $unknown->binding);
+        } catch (\Throwable) {
+            $evidence = null;
+        }
+
+        if ($evidence !== null) {
+            $this->store->reconcile($unknown, $evidence);
+        }
     }
 
     /** Stores the request. When its key or an id is taken, the answer says by what. */

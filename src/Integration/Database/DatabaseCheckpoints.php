@@ -150,14 +150,16 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     public function takeOver(): ?InvocationCheckpoint
     {
         $this->refuseOpenTransaction();
-        do {
-            $at = ($this->now)();
-            $left = $this->waiting($at);
-            $taken = $left?->takenOver();
-            // When another worker took it first, it does not wait any more, and the next one comes.
-        } while ($left !== null && $taken !== null && !$this->replace(from: $left, to: $taken, at: $at));
+        $at = ($this->now)();
+        while (($left = $this->waiting($at)) !== null) {
+            $taken = $left->takenOver();
+            // When another worker was faster, the invocation does not wait any more, and the next one comes.
+            if ($taken === null || $this->replace(from: $left, to: $taken, at: $at)) {
+                return $taken;
+            }
+        }
 
-        return $taken;
+        return null;
     }
 
     /** The invocation whose lease ended first, unless recovery has asked for evidence as often as it may. */

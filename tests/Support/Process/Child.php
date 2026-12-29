@@ -17,7 +17,7 @@ final readonly class Child
      * A child ends by SIGKILL, also when its work is done: no destructor and no
      * shutdown function of the parent runs in it.
      *
-     * @param Closure(): void $work
+     * @param Closure(): mixed $work
      */
     public static function run(Closure $work): self
     {

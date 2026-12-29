@@ -1,0 +1,224 @@
+<?php
+
+declare(strict_types=1);
+
+namespace KaririCode\AI\Agent\Tests\Integration;
+
+use Closure;
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Core\InvocationExecutor;
+use KaririCode\AI\Agent\Enum\ExecutionReason;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
+use KaririCode\AI\Agent\Exception\OpenTransactionException;
+use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Tests\Support\CallbackAuthority;
+use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
+use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\ValueObject\EffectOutcome;
+use KaririCode\AI\Agent\ValueObject\ExecutionResult;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
+use KaririCode\Database\Exception\QueryException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
+
+/** What recover() makes of an invocation that another worker left: INVOCATION_LIFECYCLE.md, "Recovery". */
+final class RecoveryTest extends StoreTestCase
+{
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('left')]
+    public function itEndsWhatWasNotSentAndAsksAboutTheRest(InvocationState $left, ?ReconciliationRecord $evidence, InvocationState $end, int $questions): void
+    {
+        $held = $this->bring($this->worker(), $left);
+        $this->now = 5_000;   // the lease ended, and the authorization expired
+        $authority = new CallbackAuthority(static fn(): ?ReconciliationRecord => $evidence);
+
+        self::assertSame(1, $this->executor($authority)->recover(10));
+        $stored = $this->worker()->load('acme', 'inv-1');
+        self::assertSame([$end, $questions === 0 ? null : $evidence?->reference], [$stored?->state, $stored?->reference]);
+        self::assertEquals(array_fill(0, $questions, [$held->identity, $held->binding]), $authority->questions);
+    }
+
+    /** @return iterable<string, array{InvocationState, ?ReconciliationRecord, InvocationState, int}> */
+    public static function left(): iterable
+    {
+        $paid = ReconciliationRecord::happened('receipt-981');
+        $notPaid = ReconciliationRecord::didNotHappen('audit-7');
+
+        yield 'proposed' => [InvocationState::Proposed, $paid, InvocationState::CancelledLocal, 0];
+        yield 'authorized' => [InvocationState::Authorized, $paid, InvocationState::CancelledLocal, 0];
+        yield 'running, and it happened' => [InvocationState::Running, $paid, InvocationState::Succeeded, 1];
+        yield 'running, and it did not happen' => [InvocationState::Running, $notPaid, InvocationState::Failed, 1];
+        yield 'running, and nobody knows yet' => [InvocationState::Running, null, InvocationState::Unknown, 1];
+        yield 'unknown, and it happened' => [InvocationState::Unknown, $paid, InvocationState::Succeeded, 1];
+        yield 'unknown, and it did not happen' => [InvocationState::Unknown, $notPaid, InvocationState::Failed, 1];
+    }
+
+    #[Test]
+    public function itLeavesAWorkerItsTime(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 129;
+
+        self::assertSame(0, $this->executor(self::paid())->recover(10));
+        self::assertSame(InvocationState::Running, $this->worker()->load('acme', 'inv-1')?->state);
+    }
+
+    #[Test]
+    #[DataProvider('silences')]
+    public function itStopsToAskAfterTheLastPass(Closure $silence): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $authority = new CallbackAuthority($silence);
+        $asked = [];
+        for ($this->now = 100; $this->now <= 10_000; $this->now += 10) {
+            if ($this->executor($authority)->recover(10) === 1) {
+                $asked[] = $this->now;
+            }
+        }
+
+        self::assertSame([130, 160, 220, 340], $asked);
+        self::assertCount(4, $authority->questions);
+        self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', 'inv-1')?->state);
+    }
+
+    /** @return iterable<string, array{Closure(): ?ReconciliationRecord}> */
+    public static function silences(): iterable
+    {
+        yield 'the provider finds nothing' => [static fn(): ?ReconciliationRecord => null];
+        yield 'the provider is down' => [static fn(): never => throw new \RuntimeException('The provider is down.')];
+    }
+
+    #[Test]
+    public function aFailureOfTheAuthorityStopsNoOtherInvocation(): void
+    {
+        foreach ([1, 2, 3] as $number) {
+            $this->bring($this->worker(), InvocationState::Running, Proposal::number($number));
+        }
+        $this->now = 130;
+        $authority = new CallbackAuthority(static fn(InvocationIdentity $identity): ?ReconciliationRecord => $identity->invocationId === 'inv-1'
+            ? throw new \RuntimeException('The provider does not answer.')
+            : ReconciliationRecord::happened("receipt-{$identity->invocationId}"));
+
+        self::assertSame(3, $this->executor($authority)->recover(10));
+        self::assertSame(
+            [InvocationState::Unknown, InvocationState::Succeeded, InvocationState::Succeeded],
+            array_map(fn(int $number): ?InvocationState => $this->worker()->load('acme', "inv-{$number}")?->state, [1, 2, 3]),
+        );
+    }
+
+    #[Test]
+    public function itTakesNoMoreThanItMay(): void
+    {
+        foreach ([1, 2, 3] as $number) {
+            $this->bring($this->worker(), InvocationState::Running, Proposal::number($number));
+        }
+        $this->now = 130;
+        $executor = $this->executor(self::paid());
+
+        self::assertSame([0, 0, 2, 1, 0], array_map($executor->recover(...), [-1, 0, 2, 2, 2]));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function oneReceiptEndsOneInvocation(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(1));
+        $this->now = 101;
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(2));
+        $this->now = 131;
+        $this->executor(self::paid())->recover(10);
+
+        self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-1')?->state);
+        self::assertSame(InvocationState::Unknown, $this->worker()->load('acme', 'inv-2')?->state);
+    }
+
+    #[Test]
+    public function aRequestThatComesAgainLearnsWhatRecoveryFound(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $executor = $this->executor(self::paid());
+        $executor->recover(10);
+
+        self::assertEquals(
+            new ExecutionResult(reason: ExecutionReason::Repeated, state: InvocationState::Succeeded, stored: true, reference: 'receipt-981'),
+            $executor->execute((new Proposal())->context(), (new Proposal())->proposal(), static fn(): EffectOutcome => EffectOutcome::failed('It ran twice.')),
+        );
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aDamagedRecordIsAnExceptionAndTheNextCallGoesOn(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(1));
+        $this->now = 101;
+        $this->bring($this->worker(), InvocationState::Running, Proposal::number(2));
+        $this->db->open()->executeStatement("UPDATE kc_ai_agent_checkpoint SET tenant_id = 'globex' WHERE invocation_id = 'inv-1'");
+        $this->now = 131;
+        $authority = self::paid();
+
+        try {
+            $this->executor($authority)->recover(10);
+            self::fail('Nobody knows whose invocation this is.');
+        } catch (CorruptRecordException) {
+            self::assertSame([], $authority->questions);
+        }
+        self::assertSame(1, $this->executor($authority)->recover(10));
+        self::assertSame(InvocationState::Succeeded, $this->worker()->load('acme', 'inv-2')?->state);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function anOpenTransactionIsAMistake(): void
+    {
+        $this->bring($this->worker(), InvocationState::Running);
+        $this->now = 130;
+        $session = $this->db->open();
+        $session->beginTransaction();
+        $authority = self::paid();
+
+        try {
+            $this->executor($authority, $this->store($session))->recover(10);
+            self::fail('Nothing can be stored inside a transaction of the application.');
+        } catch (OpenTransactionException) {
+            $session->rollBack();
+        }
+        self::assertSame([], $authority->questions);
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    public function aStoreThatFailsIsNotAnEmptyOne(): void
+    {
+        $executor = $this->executor(self::paid());
+        $admin = $this->db->open();
+        $admin->executeStatement('ALTER TABLE kc_ai_agent_checkpoint RENAME TO away');
+
+        try {
+            $executor->recover(10);
+            self::fail('Nobody knows what is left.');
+        } catch (QueryException) {
+            $admin->executeStatement('ALTER TABLE away RENAME TO kc_ai_agent_checkpoint');
+        }
+        self::assertSame(0, $executor->recover(10));
+    }
+
+    private static function paid(): CallbackAuthority
+    {
+        return new CallbackAuthority(static fn(): ?ReconciliationRecord => ReconciliationRecord::happened('receipt-981'));
+    }
+
+    private function executor(CallbackAuthority $authority, ?DatabaseCheckpoints $worker = null): InvocationExecutor
+    {
+        return new InvocationExecutor(
+            store: $worker ?? $this->worker(),
+            policy: new CallbackPolicy(static fn(): bool => true),
+            authority: $authority,
+            now: fn(): DateTimeImmutable => ($this->clock)(),
+        );
+    }
+}

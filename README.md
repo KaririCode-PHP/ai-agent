@@ -38,7 +38,8 @@ proposal and answers four questions:
 - **May it run now?** The person, the tenant, the target, the arguments and the expiry are compared with the live
   context just before the effect, and the policy of the application is asked again.
 - **Who runs it?** One worker claims the dispatch. Every other one is refused.
-- **Did it happen?** After a crash nobody can know, so the invocation is `unknown` until evidence ends it.
+- **Did it happen?** After a crash nobody can know, so the invocation is `unknown` until evidence ends it. A scheduler
+  calls `InvocationExecutor::recover()`, which asks the provider and never runs the effect.
 - **Was it asked before?** One idempotency key belongs to one request.
 
 One call of `InvocationExecutor::execute()` answers them and runs the effect.
@@ -120,7 +121,6 @@ or production credentials.
 
 ## Limits
 
-- No class finds what a dead worker left yet. That is planned for 0.1.0.
 - An approval, a budget and a message format for other systems are not in 0.1.0. See
   [KC-AI-011](docs/spec/KC-AI-011.md), requirements R04, R08 and R09.
 - A record that a worker read does not allow it to run the effect. Only the claim of the dispatch does.

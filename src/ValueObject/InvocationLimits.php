@@ -83,10 +83,10 @@ final readonly class InvocationLimits
     public function leaseSecondsOf(int $fence): int
     {
         $seconds = $this->leaseSeconds;
-        for ($pass = 2; $pass < $fence && $seconds < self::DAY; ++$pass) {
-            $seconds *= 2;
+        for ($pass = 2; $pass < $fence; ++$pass) {
+            $seconds = min($seconds * 2, self::DAY);
         }
 
-        return min($seconds, self::DAY);
+        return $seconds;
     }
 }

@@ -19,6 +19,9 @@ The first release.
   dispatch. It needs `kariricode/database`, which is optional.
 - The same request under the same key gets the state of the invocation that holds the key. Another request under that key
   is a conflict, and so is an invocation id or an attempt id that is used.
+- `InvocationExecutor::recover()` finds what a dead process left. What was not sent ends as `cancelled_local`. About the
+  rest it asks the `ReconciliationAuthority` of the application, again and again with longer and longer waits, and it
+  never runs the effect.
 - `InvocationLimits` says how long an effect may take, how long a worker keeps an invocation, and how often recovery
   asks for evidence before the invocation waits for a person.
 - A row holds what another process needs to go on after a crash, the time of each state, and a reference to what proves

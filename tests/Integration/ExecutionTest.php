@@ -6,6 +6,7 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
 use KaririCode\AI\Agent\Core\InvocationExecutor;
 use KaririCode\AI\Agent\Enum\ExecutionReason;
 use KaririCode\AI\Agent\Enum\InvocationState;
@@ -16,6 +17,7 @@ use KaririCode\AI\Agent\Tests\Support\AfterStatement;
 use KaririCode\AI\Agent\Tests\Support\CallbackPolicy;
 use KaririCode\AI\Agent\Tests\Support\Process\Race;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\Tests\Support\Provider;
 use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\AI\Agent\ValueObject\EffectOutcome;
@@ -561,25 +563,20 @@ final class ExecutionTest extends StoreTestCase
     #[Group('process')]
     public function oneOfManyProcessesPays(): void
     {
-        $receipts = tempnam(sys_get_temp_dir(), 'kc-ai-agent-receipts-');
-        self::assertIsString($receipts);
-        $answers = Race::run(8, function (int $index) use ($receipts): Closure {
+        $provider = new Provider();
+        $answers = Race::run(8, function (int $index) use ($provider): Closure {
             $executor = $this->executor();
             $proposal = (new Proposal(invocation: "inv-{$index}", attempt: "attempt-{$index}"))->proposal();
-            $pay = static function () use ($receipts, $index): EffectOutcome {
-                file_put_contents($receipts, "receipt-{$index}\n", \FILE_APPEND | \LOCK_EX);
-
-                return EffectOutcome::succeeded(null, "receipt-{$index}");
-            };
+            $pay = static fn(): EffectOutcome => EffectOutcome::succeeded(null, $provider->pay("attempt-{$index}"));
 
             return fn(): string => $executor->execute($this->context, $proposal, $pay)->reason->name;
         });
-        $paid = file($receipts, \FILE_IGNORE_NEW_LINES);
-        unlink($receipts);
+        $payments = $provider->payments();
+        $provider->close();
         sort($answers);
 
         self::assertSame(['EffectRan', ...array_fill(0, 7, 'Repeated')], $answers);
-        self::assertSame([$this->worker()->holder((new Proposal())->checkpoint())?->reference], $paid);
+        self::assertSame([$this->worker()->holder((new Proposal())->checkpoint())?->identity->attemptId], $payments);
     }
 
     /** @param ?Closure $effect what runs instead of a payment */
@@ -611,6 +608,7 @@ final class ExecutionTest extends StoreTestCase
         return new InvocationExecutor(
             store: $worker ?? $this->worker(),
             policy: $this->policy,
+            authority: self::createStub(ReconciliationAuthority::class),
             now: fn(): DateTimeImmutable => ($this->clock)(),
         );
     }
