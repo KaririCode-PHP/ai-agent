@@ -80,30 +80,20 @@ final readonly class DatabaseLease
         )->fetchNumeric();
     }
 
-    public function renew(Connection $writer, CheckpointRecord $current): PersistenceOutcome
-    {
-        return $this->change(writer: $writer, current: $current, takeover: false);
-    }
-
     public function takeOver(Connection $writer, CheckpointRecord $current): PersistenceOutcome
     {
-        return $this->change(writer: $writer, current: $current, takeover: true);
-    }
-
-    private function change(Connection $writer, CheckpointRecord $current, bool $takeover): PersistenceOutcome
-    {
-        if ($writer->isTransactionActive() || $current->checkpoint->state->isTerminal() || ($takeover && $current->fenceToken === PHP_INT_MAX)) {
+        if ($writer->isTransactionActive() || $current->checkpoint->state->isTerminal() || $current->fenceToken === PHP_INT_MAX) {
             return PersistenceOutcome::Denied;
         }
 
         try {
-            return true === $writer->transactional(function (Connection $db) use ($current, $takeover): bool {
+            return true === $writer->transactional(function (Connection $db) use ($current): bool {
                 $keys = self::lock($db, $current);
-                if (!$this->update(writer: $db, current: $current, keys: $keys, takeover: $takeover)) {
+                if (!$this->update(writer: $db, current: $current, keys: $keys)) {
                     return false;
                 }
 
-                if ($takeover && $current->checkpoint->state === InvocationState::Running) {
+                if ($current->checkpoint->state === InvocationState::Running) {
                     self::transferIntent(writer: $db, current: $current, keys: $keys);
                 }
 
@@ -115,17 +105,15 @@ final readonly class DatabaseLease
     }
 
     /** @param array{string, string} $keys */
-    private function update(Connection $writer, CheckpointRecord $current, array $keys, bool $takeover): bool
+    private function update(Connection $writer, CheckpointRecord $current, array $keys): bool
     {
         $now = $this->now();
-        $until = $now + $this->seconds;
         $checkpoint = $current->checkpoint;
         $fence = $current->fenceToken;
-        $params = [$this->owner, $until, $takeover ? $fence + 1 : $fence, ...$keys, DatabaseCheckpoints::digest($checkpoint), $checkpoint->state->value, $checkpoint->revision->value, $fence];
-        $sql = 'UPDATE kc_ai_agent_checkpoint SET lease_owner = ?, lease_until = ?, fence = ? WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ? AND fence = ? AND ';
-        $count = $takeover
-            ? $writer->executeStatement($sql . 'lease_owner IS NOT NULL AND lease_until <= ?', [...$params, $now])
-            : $writer->executeStatement($sql . 'lease_owner = ? AND lease_until > ? AND lease_until < ?', [...$params, $this->owner, $now, $until]);
+        $count = $writer->executeStatement(
+            'UPDATE kc_ai_agent_checkpoint SET lease_owner = ?, lease_until = ?, fence = ? WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ? AND fence = ? AND lease_owner IS NOT NULL AND lease_until <= ?',
+            [$this->owner, $now + $this->seconds, $fence + 1, ...$keys, DatabaseCheckpoints::digest($checkpoint), $checkpoint->state->value, $checkpoint->revision->value, $fence, $now],
+        );
         if ($count > 1) {
             throw QueryException::executeFailed();
         }

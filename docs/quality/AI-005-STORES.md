@@ -23,8 +23,8 @@ seconds on every worker. Never derive identity, clock or duration from a request
 Use a local clock read only, since it runs under the checkpoint row lock.
 
 A managed row requires the exact worker and fence, including reconciliation.
-Renew before expiration using the current record. A renewal must extend the
-deadline. At or after expiration call takeOver with the last observed record.
+A lease is not renewed, so give it more seconds than the effect can take. At
+or after expiration call takeOver with the last observed record.
 Only Saved confirms acquisition. Reload the new fence before proceeding.
 Transfer leaves the revision unchanged and preserves claimed intents. A late
 claim stays claimed and refuses permission. Recover through reconciliation.

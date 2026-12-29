@@ -138,12 +138,8 @@ final class OperationalStoreTest extends TestCase
         self::assertSame(PersistenceOutcome::Conflict, $second->commitTransition($next, $revision));
         self::assertSame(PersistenceOutcome::Conflict, $first->commitTransition(new CheckpointRecord($authorized, 2), $revision));
         $this->tick = 109;
-        self::assertSame(PersistenceOutcome::Conflict, $b->renew($this->writer, $current));
-        self::assertSame(PersistenceOutcome::Saved, $a->renew($this->writer, $current));
-        $this->tick = 110;
         self::assertSame(PersistenceOutcome::Conflict, $b->takeOver($this->writer, $current));
-        $this->tick = 119;
-        self::assertSame(PersistenceOutcome::Conflict, $a->renew($this->writer, $current));
+        $this->tick = 110;
         self::assertSame(PersistenceOutcome::Conflict, $first->commitTransition($next, $revision));
         self::assertSame(PersistenceOutcome::Saved, $b->takeOver($this->writer, $current));
         self::assertSame(PersistenceOutcome::Conflict, $a->takeOver($this->writer, $current));
