@@ -82,3 +82,16 @@ Each requirement of 0.1.0 has a test. [`traceability.csv`](../../tests/traceabil
 | KC-AI-011-R10 | KC-AI-011-T10 | Another tenant sees nothing, and evidence of another invocation is refused |
 
 The tests of the store run on every database that the library names. They use synthetic data and no secret.
+
+## ARFA 1.3
+
+This is what the library does for each principle at level 1. The level itself is declared in `composer.json`, when the
+maintainer decides it.
+
+| Principle | Where it is |
+| --- | --- |
+| P1, immutable state | Every value, answer and event is `final readonly`. An invocation changes only by one conditional `UPDATE`, which names the revision and the fence that the worker saw |
+| P2, a pipeline that runs in one request | `execute()` stores, asks, claims, asks again, runs and records, in this order and in one call |
+| P3, rules that follow the numbers | Not here; level 1 only recommends it. The limits are values that the application sets |
+| P4, independence of protocols | The policy, the store and the authority are interfaces, and the values know no database. SQL is only in `src/Integration` |
+| P5, observability of each request | In part. Each failure is an event, and the row of a request has its correlation id and the time of each state. A success, a refusal and a pass of recovery are answers to the caller and no event |

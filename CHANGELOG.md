@@ -20,8 +20,8 @@ The first release.
   store holds it, and the exception that was caught. An effect that throws or does not know leaves the state `Unknown`.
 - A key for each thing that may happen once. The same request under the same key gets the state of the first one.
   Another request under that key is a conflict, and so is an invocation id or an attempt id that is used.
-- Recovery after a crash (`InvocationExecutor::recover()`). It ends what was never sent. About the rest it asks your
-  `ReconciliationAuthority`, with longer and longer waits, and it never runs the effect. After the last time the
+- Recovery after a crash (`InvocationExecutor::recover()`). It ends what no worker had claimed. About the rest it asks
+  your `ReconciliationAuthority`, with longer and longer waits, and it never runs the effect. After the last time the
   invocation waits for a person.
 - Evidence that counts once (`ReconciliationRecord`). A reference proves one invocation of a tenant and no other. What
   contradicts a stored end is kept and changes nothing.

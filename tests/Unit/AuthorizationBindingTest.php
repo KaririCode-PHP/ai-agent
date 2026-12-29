@@ -72,6 +72,16 @@ final class AuthorizationBindingTest extends TestCase
         yield 'other arguments' => [new Proposal(arguments: ['invoice' => '43'])];
     }
 
+    /** PHP calls '10' and '1e1' equal when it compares them loosely. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aNameThatLooksLikeANumberIsComparedAsText(): void
+    {
+        $ten = (new Proposal(person: '10'))->checkpoint()->binding;
+
+        self::assertFalse($ten->sameRequest((new Proposal(person: '1e1'))->checkpoint()->binding));
+    }
+
     #[Test]
     #[Group('fail-closed')]
     public function anotherTargetIsAnotherRequest(): void

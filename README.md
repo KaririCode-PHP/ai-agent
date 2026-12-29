@@ -58,8 +58,8 @@ call does this:
 4. **Run.** Your closure gets the arguments that were approved. No transaction is open meanwhile.
 5. **Record.** The row says how it ended: it happened, it did not happen, or nobody knows.
 
-A process can die at each of these points. A second call, which your scheduler makes, ends what it left. What was never
-sent ends as cancelled. About the rest it asks the provider, and it never runs an effect.
+A process can die at each of these points. A second call, which your scheduler makes, ends what it left. What no
+worker had claimed ends as cancelled. About the rest it asks the provider, and it never runs an effect.
 
 | You want to | Use | See |
 |---|---|---|
@@ -103,9 +103,9 @@ Protocol, take [`kariricode/mcp`](https://github.com/KaririCode-PHP/mcp).
 
 | Requirement | Needed for |
 |---|---|
-| PHP ^8.4 | everything |
+| PHP ^8.4 with the extensions dom, libxml and mbstring | everything (`kariricode/serializer` asks for the three) |
 | `kariricode/contract` ^2.17.2, `kariricode/exception` ^3.0.1, `kariricode/serializer` ^5.0 | everything (Composer installs them) |
-| `kariricode/database` ^5.2 and SQLite, PostgreSQL, MySQL or MariaDB | the store of the invocations |
+| `kariricode/database` ^5.2, and SQLite, PostgreSQL, MySQL or MariaDB with its PDO driver | the store of the invocations |
 
 ## Installation
 
@@ -284,7 +284,7 @@ Let a scheduler call this, for example once a minute:
 $executor->recover(100);   // takes up to 100 invocations whose worker did not come back in time
 ```
 
-It ends what was never sent. About the rest it asks your authority:
+It ends what no worker had claimed. About the rest it asks your authority:
 
 | Your authority returns | The invocation |
 |---|---|
@@ -331,6 +331,9 @@ Know these as well:
 
 - It is at most once, not exactly once. When the provider cannot be asked, an unknown outcome waits for a person.
 - An effect that takes longer than its deadline cannot be stopped.
+- At most once holds as long as the database keeps what it confirmed. The last rows can be missing after a crash with
+  `synchronous_commit=off` in PostgreSQL or `innodb_flush_log_at_trx_commit` other than 1 in MySQL and MariaDB, after a
+  failover to a replica that was behind, and after a restored backup. The same request then runs again.
 - An invocation costs four writes, each committed by itself. A plain read does not need them: ask your policy with the
   person of the context, and read.
 - The store needs a connection to the primary server, with autocommit on and without an open transaction. So your own
@@ -417,6 +420,7 @@ changelog says how to upgrade. `composer require` writes `^0.1.0`, which takes n
 | `@internal` | The other types, and the members with that mark | None. Do not use them |
 
 The numbers of the error codes keep their meaning. The texts of exceptions and the speed are no part of the promise.
+[ADR-003](docs/adr/ADR-003-no-stable-type-yet.md) says why no type is stable yet, and what has to be settled first.
 
 PHP 8.4 and 8.5 are tested, with SQLite 3, PostgreSQL 17, MySQL 8.4 and MariaDB 10.11.
 
@@ -440,7 +444,8 @@ composer security    # advisories, secrets and the tests of the refusals
   after a crash
 - [KC-AI-011](docs/spec/KC-AI-011.md): what the library must do, and the tests that show it
 - Decisions: [one attempt and one row for each invocation](docs/adr/ADR-002-one-attempt-per-invocation.md),
-  [waiting is computed and never stored](docs/adr/ADR-001-derived-waiting.md)
+  [waiting is computed and never stored](docs/adr/ADR-001-derived-waiting.md),
+  [no stable type yet](docs/adr/ADR-003-no-stable-type-yet.md)
 
 The documentation of each public type is in its source file, with an example that runs.
 

@@ -34,8 +34,8 @@ use KaririCode\Contract\Context\ContextStorage;
  * answer and not an exception.
  *
  * recover() finds what a dead process left. A scheduler calls it, for example
- * once a minute. It ends what was not sent, asks for evidence about the rest,
- * and never runs an effect.
+ * once a minute. It ends what no worker had claimed, asks for evidence about the
+ * rest, and never runs an effect.
  *
  * The effect is a closure that calls the provider. It gets the arguments of the
  * proposal and a deadline. Give the provider a timeout that ends before the

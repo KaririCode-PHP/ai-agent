@@ -80,15 +80,15 @@ scheduler ─► recover() ─► your authority ─► provider: did it happen?
 | A model, or a text that it read, names another person or another tenant | Both come from the identity in the context and from nowhere else. No argument, no id and no key changes them | Put the right identity into the context, with the tenant in its claim `tenant_id`. Let your policy compare the resource with that tenant: the library does not know whose invoice 42 is | V8.3.1, V8.4.1 |
 | An agent does what the person behind it may not do | The agent has no rights of its own. Your policy gets the person and the whole proposal, and without its yes nothing is sent. A no ends the invocation for good | Decide with the resource and the arguments, and not only with the name of the action | V8.2.1, V8.2.2, V8.3.3 |
 | A right that is taken away while the request runs | The policy is asked again after the last write, the claim. After its answer the person, the tenant and the time are compared once more, and then the effect starts | Let the policy read the rights of now. One that ends after that answer is not seen any more | V8.3.2 |
-| The arguments change after the approval | The library copies them, computes their digest itself, and gives the same copy to the policy and to the effect | Use the arguments that your effect receives, and no others | V15.4.2 |
+| The arguments change after the approval | The library copies them, computes their digest itself, and gives the same copy to the policy and to the effect | Use the arguments that your effect receives, and no others | V1.2.3, V11.2.1, V11.4.1, V11.4.3, V15.4.2 |
 | One payment runs twice: two clicks, a queue that delivers again, two workers | The request is stored first, under a key that is unique in the tenant. The claim is one `UPDATE` that names what the worker saw, so one worker wins. Everybody else gets the state | [Choose the key](README.md#choose-the-key) from what may happen once. Give it to the provider too, if it accepts one | V2.3.4, V15.4.2 |
-| A process dies, or the provider or the database does not answer | The claim is stored before the effect starts. What was never sent ends as cancelled. Everything else is unknown until evidence ends it, and recovery never runs the effect | Call `recover()` from a scheduler, and write an authority that asks the provider | V2.3.3, V16.5.2 |
+| A process dies, or the provider or the database does not answer | The claim is stored before the effect starts. What no worker had claimed ends as cancelled. Everything else is unknown until evidence ends it, also when the process died just before the effect, and recovery never runs the effect | Call `recover()` from a scheduler, and write an authority that asks the provider | V2.3.3, V16.5.2 |
 | A worker that was too slow writes an old truth, or one that took over guesses | Each write names the revision and the fence that the worker saw. A worker that lost the invocation writes nothing any more, and one that took it over can only say that nobody knows | Keep the clocks of all workers together. The [limits](README.md#limits) say how far they may differ | V2.3.1 |
 | Evidence that belongs to something else | A reference proves one invocation of one tenant. What contradicts a stored end is kept for a person, reported, and changes nothing | Compare what the provider says with the tenant, the target and the attempt. Say "it did not happen" only when it cannot happen any more | V2.2.3 |
-| A row that somebody or something changed | A hash over what was approved is checked each time that the row is read. A row that does not fit is an exception and never an answer | The hash has no secret and does not cover the state. Whoever may write to the table can still deceive the library | V2.2.3 |
+| A row that somebody or something changed | A hash over what was approved is checked each time that the row is read. A row that does not fit is an exception and never an answer | The hash has no secret and does not cover the state. Whoever may write to the table can still deceive the library | V1.4.2, V2.2.3 |
 | Somebody uses up the key of a payment, so that nobody else can have it | A key is unique in its tenant, so another tenant cannot do it. A conflict does not say what has the key | Ask your policy before the call too, as [Choose the key](README.md#choose-the-key) says. Take no key from a person or a model | V8.4.1 |
-| SQL injection | The names in a statement are constants, and every value is a bound parameter | The same in your effect and in your policy | V1.2.4 |
-| Two ids that a database takes for one, because it cuts them or does not see upper and lower case | Each value has a form and a length, and another one is refused before anything is stored. Keys are compared by their SHA-256 | Nothing | V2.2.1 |
+| SQL injection | The names in a statement are constants, and every value is a bound parameter. The library reads, inserts and updates, and it deletes nothing | The same in your effect and in your policy. Give the login of the application no other right | V1.2.4, V13.2.2 |
+| Two ids that a database takes for one, because it cuts them or does not see upper and lower case | Each value has a form and a length, and another one is refused before anything is stored. Keys are compared by their SHA-256, and names byte by byte | Nothing | V2.2.1, V15.3.5 |
 | Private data in the tables, in an event or in a log | A row has the ids, the person, the tenant, the target and a digest, and never the arguments, the result or the text of a failure. An event has the class of an exception and not its text | `$answer->failure` is the exception itself. Show it to no person and to no model. Put nothing private into an id, a resource or a reference. The digest of a short text can be guessed. [Delete old rows](docs/adr/ADR-002-one-attempt-per-invocation.md#how-long-and-how-to-delete) | V16.2.5 |
 | A failure that lets an effect through, or that nobody sees | When the context, the policy, the clock or the store fails before the effect, it does not run. Each failure that was caught is an event | Give the executor a listener. Without one nobody sees a failure of recovery | V16.3.4, V16.5.3 |
 | An unknown outcome that is asked about for ever, or forgotten | Recovery asks 14 times by default, with a growing wait, and then leaves the invocation to a person | Look for these invocations with [one statement](docs/architecture/INVOCATION_LIFECYCLE.md#recovery) | V2.3.2 |
@@ -101,8 +101,9 @@ These are outside of what the library can do:
 - **An effect that does not stop.** The deadline is a time that your effect gets. Nothing interrupts it.
 - **A provider that cannot be asked.** An outcome that is unknown there stays unknown here, until a person finds it out.
 - **How often somebody asks.** Each request is a row, also one that is denied. Limit how often one person may ask.
-- **A log.** The library writes none. A row in the state `denied` says who was refused what, and the answer says why.
-  Record what matters to you, without the arguments.
+- **A log.** The library writes none, and not every refusal leaves a row: a request without a person, a conflict, and what
+  your policy refuses before anything is stored leave none. The answer says why. Record each refusal yourself, without
+  the arguments (V16.3.2).
 
 ### One receipt for two invocations
 
@@ -133,7 +134,9 @@ the last column above is here.
 
 | Requirement | Control | Tests |
 |---|---|---|
+| V1.2.3 | JSON from an encoder | `InvocationProposalTest::aQuotationMarkStaysInItsText` |
 | V1.2.4 | Constant names, bound values | `DatabaseCheckpointsTest::aTextThatLooksLikeSqlIsAValue` |
+| V1.4.2 | Numbers with bounds | `InvocationLimitsTest::refusesWhatIsOutOfRange`, `DatabaseCheckpointsTest::theTableHoldsNoRevisionThatCannotGrow` |
 | V2.2.1 | The form of ids, texts, arguments and references | `InvocationIdentityTest::refusesAnIdOfAnotherForm`, `InvocationTargetTest::refusesATextOfAnotherForm`, `InvocationProposalTest::refusesWhatJsonDoesNotHoldWithoutAChange`, `AuthorizationBindingTest::refusesWhoeverIsNotAPersonOfATenant`, `ReconciliationRecordTest::withoutAReferenceThereIsNoEvidence`, `EffectOutcomeTest::leavesOutAReferenceThatTheStoreCannotKeep` |
 | V2.2.3 | Values that belong together: rows, requests and evidence | `DatabaseCheckpointsTest::aRowThatSomebodyChangedIsRefused`, `StoredCheckpointTest::refusesARowThatItDidNotWrite`, `ExecutionTest::aDamagedRecordUnderTheKeyIsNotAnAnswer`, `EvidenceTest::aReferenceBelongsToTheFirstInvocation`, `EvidenceTest::evidenceForAnotherRequestOrForNothingEndsNothing`, `EvidenceTest::evidenceChangesNoEndButIsKept`, `EvidenceTest::anEffectThatHappenedIsStoredEvenWhenItsIdIsUsed` |
 | V2.3.1 | The order of the states, and who may change them | `InvocationStateTest::allowsEveryChangeThatIsDocumentedAndNoOther`, `DatabaseCheckpointsTest::whatIsNotAuthorizedCannotBeClaimed`, `DatabaseCheckpointsTest::aFinalStateNeverChanges`, `DatabaseCheckpointsTest::onlyTheWorkerThatHoldsAnInvocationChangesIt`, `DispatchOwnershipTest::aClaimantThatLostTheDispatchWritesNothing`, `DispatchOwnershipTest::aWorkerThatTookOverCannotSayHowTheDispatchEnded`, `EvidenceTest::evidenceSaysNothingAboutWhatIsNotUnknownYet` |
@@ -144,12 +147,46 @@ the last column above is here.
 | V8.3.1 | The person and the tenant come from the context | `AuthorizationBindingTest::takesThePersonAndTheTenantFromTheIdentityAndTheRestFromTheProposal`, `ExecutionTest::withoutAPersonOfATenantNothingIsStored` |
 | V8.3.2 | A right that ends while the request runs | `ExecutionTest::aRightThatIsTakenAwayDuringTheClaimPreventsTheEffect`, `ExecutionTest::aChangeAtAnyMomentBeforeTheEffectPreventsIt` |
 | V8.4.1 | Nothing of one tenant reaches another one | `DatabaseCheckpointsTest::anotherTenantHasInvocationsOfItsOwn`, `ReplayTest::aTenantDoesNotUseUpTheIdsOfAnotherOne`, `EvidenceTest::evidenceEndsOneInvocationAndNoOther`, `EvidenceTest::anotherTenantCanHaveTheSameReference`, `ExecutionTest::aRequestThatWasDeniedKeepsItsKey`, `RetentionTest::oneTenantCanBeDeletedAlone` |
+| V11.2.1, V11.4.1, V11.4.3 | SHA-256 of PHP | `StoredCheckpointTest::theHashOfAStoredRowIsTheSameInEveryVersion`, `InvocationProposalTest::keepsTheArgumentsAsTheyAreAndTheDigestOfTheirCanonicalJson` |
+| V13.2.2 | Three rights on two tables are enough | `StructureTest::theStoreReadsInsertsAndUpdatesAndNothingElse` |
+| V15.3.5 | Exact comparisons | `AuthorizationBindingTest::aNameThatLooksLikeANumberIsComparedAsText` |
 | V16.2.5 | What a row and an event hold | `ExecutionTest::whatTheEffectGetsReturnsOrThrowsIsNeitherStoredNorReported` |
 | V16.3.4 | An event for each failure | `ExecutionTest::theAnswerHasTheFirstFailureAndEachOneIsReported`, `RecoveryTest::aFailureOfTheAuthorityStopsNoOtherInvocation`, `RecoveryTest::evidenceThatContradictsAnEndIsReportedAndChangesNothing` |
 | V16.5.3 | A failure before the effect prevents it | `ExecutionTest::aContextThatFailsRefusesTheRequest`, `ExecutionTest::aPolicyThatFailsRefuses`, `ExecutionTest::aClockThatFailsPreventsTheEffect`, `ExecutionTest::aWriteWhoseAnswerIsLostPreventsTheEffect`, `ExecutionTest::aListenerThatFailsChangesNothing` |
 
 The refusals among them are in the group `fail-closed`, which `composer security` runs on its own. The tests of the
 store run on SQLite, and in CI also on PostgreSQL, MySQL and MariaDB.
+
+### The other requirements of levels 1 and 2
+
+Every requirement of levels 1 and 2 is in the table above or in this one. `AsvsMapTest` finds one that is missing or in
+both.
+
+| Requirements | Where they belong |
+|---|---|
+| V15.1.1, V15.1.2, V15.2.1 | In this document and in CI: [the times for a correction](#risk-based-remediation-targets), the inventory and the audits of the [supply chain](#supply-chain) |
+| V1.1, V1.2.1, V1.2.2, V1.3.1, V1.3.3–V1.3.5 | Yours: how a text of a proposal is cleaned and escaped before a page, a header or an address shows it. The library gives it to your policy and your effect as it was proposed |
+| V1.3.6, V13.1.1, V13.2.4, V13.2.5, V15.3.2 | Yours: which systems your effect and your authority may reach. The library uses the connection that you pass and opens none |
+| V2.1, V2.2.2 | Yours: the rules for your own data, checked on the server. The rules of the library are in [KC-AI-011](docs/spec/KC-AI-011.md), and it relies on no check of a browser |
+| V2.4.1 | Yours: how often one person may ask |
+| V8.1, V8.2.3 | Yours: your policy. It gets every argument and decides about the whole request |
+| V11.1, V11.2.2 | Yours: the inventory and the life of your keys. The library has none, and SHA-256 is its only algorithm |
+| V11.5.1 | Yours: ids and keys that nobody should guess, from `random_bytes(16)` as in the examples. The library draws only the name of a worker, in the same way |
+| V12.1.1, V12.1.2, V12.2, V12.3 | Yours: TLS in front of your application, to the database and to the provider |
+| V13.2.1, V13.2.3, V13.3, V13.4 | Yours: the logins of your services and their rights, the store of your secrets, and the settings of your servers |
+| V14.1, V14.2.1–V14.2.4 | Yours: which arguments are sensitive, and how long a row is kept |
+| V15.1.3, V15.2.2 | Yours: the time of your effect, your policy and your authority. The library gives each effect a deadline and each round of recovery a limit, and cannot interrupt your code |
+| V15.2.3 | Yours: install with `--no-dev`. The package brings neither its tests nor its tools |
+| V15.3.1, V15.3.3, V15.3.4, V15.3.7 | Yours: the fields, the parameters and the caller's address in your own requests and responses |
+| V16.1, V16.2.1–V16.2.4, V16.3.1–V16.3.3, V16.4, V16.5.1 | Yours: your log, and what a person sees of a failure. The library writes no log. The row of a request says who asked for what and how it ended |
+| V1.2.5–V1.2.9, V1.3.2, V1.3.7–V1.3.11 | Not applicable: the library starts no program, runs no text as code, and builds no pattern, format, template, mail, LDAP, XPath, LaTeX, JNDI or memcache text from data |
+| V1.4.1, V1.4.3 | Not applicable: PHP manages the memory |
+| V1.5.1, V1.5.2 | Not applicable: it reads no XML and no serialized PHP value |
+| V3, V14.3, V15.3.6 | Not applicable: it has no page, no cookie and no code for a browser |
+| V4, V5 | Not applicable: it answers no HTTP request, and it takes, opens and serves no file |
+| V6, V7, V9, V10, V12.1.3 | Not applicable: it has no account, password, session, access token, OAuth role or client certificate. Who asks comes from your authentication |
+| V11.2.3, V11.3, V11.4.2, V11.4.4, V11.6.1 | Not applicable: it encrypts and signs nothing, stores no password and derives no key |
+| V17 | Not applicable: it has no WebRTC |
 
 ## Supply Chain
 
@@ -176,6 +213,9 @@ store run on SQLite, and in CI also on PostgreSQL, MySQL and MariaDB.
 - Give the provider a timeout that ends before the deadline, and the key if it accepts one.
 - Call a timeout unknown. A failure is only what the provider confirmed.
 - Keep the clocks of all workers together, for example with NTP.
+- Let the database confirm a write only when it is on the disk: `synchronous_commit=on` in PostgreSQL, and
+  `innodb_flush_log_at_trx_commit=1` in MySQL and MariaDB. After a restored backup, or a failover to a replica that was
+  behind, compare with the provider before requests run again.
 - Call `recover()` once a minute, and raise an alarm when it did not run.
 - Look at every `EndNotStored` and every `EvidenceRefused` on the same day. Look for the invocations that wait for a
   person, and for [one receipt for two invocations](#one-receipt-for-two-invocations).

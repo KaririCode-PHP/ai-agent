@@ -1,6 +1,8 @@
-# The gates of the KaririCode Specification 4.11.1 (§13.3, §24, §29.1), run with the official DevKit, and the integration
-# tests on every database that the library names. Pinned are: the actions by commit SHA, the databases by the digest of
-# their image, the tools of the gates in devkit.php, and kcode by its signed tag, source commit, SHA-256 and attestation.
+# The gates of the KaririCode Specification 4.11.1 (§13.3, §19.5, §29.1), run with the official DevKit, and the
+# integration tests on every database that the library names. Not here: the taint analysis, the code rules and the
+# configuration rules of §24.2 (kcode security:scan). Pinned are: the actions by commit SHA, the databases by the digest
+# of their image, the tools of the gates in devkit.php, and kcode by its signed tag, source commit, SHA-256 and
+# attestation.
 name: CI
 
 on:
@@ -89,7 +91,7 @@ jobs:
           kcode --no-docker docs:verify
           kcode --no-docker docs:references
           kcode --no-docker quality
-          kcode --no-docker test --coverage
+          composer coverage
           kcode --no-docker complexity src
           kcode --no-docker perf:audit
           kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=30

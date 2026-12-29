@@ -28,6 +28,14 @@ final class InvocationProposalTest extends TestCase
         self::assertSame(hash('sha256', '{"cents":99,"filter":{"from":{}},"invoice":"42","notes":["é",null,true],"tags":[]}'), $proposal->argumentsDigest);
     }
 
+    /** Otherwise a text could become another argument, and two proposals would have one digest. */
+    #[Test]
+    #[Group('fail-closed')]
+    public function aQuotationMarkStaysInItsText(): void
+    {
+        self::assertSame(hash('sha256', '{"note":"\",\"invoice\":\"43"}'), self::propose(['note' => '","invoice":"43'])?->argumentsDigest);
+    }
+
     #[Test]
     public function noArgumentsAreAnEmptyObject(): void
     {

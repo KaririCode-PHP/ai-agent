@@ -24,13 +24,17 @@ server is needed: the tests keep the invocations in SQLite, and the provider of 
 | `composer complexity` | cyclomatic complexity up to 10, nesting up to 3, parameters up to 4, without an exception |
 | `composer perf-audit` | no finding of the KC-PERF rules |
 | `composer test` | every suite is green. Risky tests, warnings, notices and deprecations fail |
+| `composer coverage` | the tests run at least 90% of the statements of the domain, and at least 80% of all in `src` |
 | `composer mutation` | at least 80% of the mutants are found, of all and of those that are covered |
 | `composer docs-check` | the documents pass the linter, their links and their examples work |
-| `composer check` | all of the above, in this order |
+| `composer check` | all of the above except the coverage, in this order |
 | `composer security` | valid manifest, no advisory in both locks, no secret in the tree, the refusals are green |
 
-CI runs them on PHP 8.4 and 8.5, and the suites once more with the lowest versions that `composer.json` allows. It also
-runs the integration tests on PostgreSQL, MySQL and MariaDB. To do that yourself, name a server:
+Not in this table and not in CI: the taint analysis, the code rules and the configuration rules of §24.2
+(`kcode security:scan`). Run them before a release.
+
+CI runs the commands on PHP 8.4 and 8.5, and the suites once more with the lowest versions that `composer.json` allows.
+It also runs the integration tests on PostgreSQL, MySQL and MariaDB. To do that yourself, name a server:
 
 ```bash
 AGENT_DATABASE=postgresql://postgres@127.0.0.1:5432/agent composer test-integration
