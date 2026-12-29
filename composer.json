@@ -12,7 +12,7 @@
         "php": "^8.4",
         "ext-mbstring": "*",
         "kariricode/contract": "^2.17.2",
-        "kariricode/serializer": "^4.0.1"
+        "kariricode/serializer": "^5.0"
     },
     "scripts": {
         "spec-check": "kcode --no-docker spec:check",
@@ -75,6 +75,9 @@
         "kariricode": {
             "spec": "4.9.0"
         }
+    },
+    "suggest": {
+        "kariricode/database": "Optional checkpoint, inbox and dispatch adapters (^5.1.1)"
     },
     "require-dev": {
         "kariricode/database": "^5.1.1"
