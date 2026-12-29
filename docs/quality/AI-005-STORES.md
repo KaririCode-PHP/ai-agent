@@ -27,7 +27,7 @@ Renew before expiration using the current record. A renewal must extend the
 deadline. At or after expiration call takeOver with the last observed record.
 Only Saved confirms acquisition. Reload the new fence before proceeding.
 Transfer leaves the revision unchanged and preserves claimed intents. A late
-claim keeps its receipt and refuses permission. Recover through reconciliation.
+claim stays claimed and refuses permission. Recover through reconciliation.
 No lease can cancel an already running external effect. Downstream services
 still need cooperative fencing. Keep the worker clock healthy and fail closed
 on clock faults.
@@ -40,8 +40,7 @@ transition requires a matching pending intent. The guarded update and intent
 insert share one transaction. Unknown cannot be closed by this generic port.
 Use DatabaseOutboxClaim with PreDispatchGate and the exact loaded Running
 record, its binding and its attempt ID. The claim guards the revision, fence
-and request. It commits a receipt and changes pending to claimed before any
-external work. Only Authorized permits dispatch. On interruption, classify
+and request. It changes pending to claimed before any external work. Only Authorized permits dispatch. On interruption, classify
 the outcome as Unknown. Never requeue a claimed attempt automatically.
 Leaving Running retires its outbox row in the checkpoint transaction.
 
@@ -56,14 +55,11 @@ not a reconciliation wire payload. It never changes budget accounting.
 
 For a fresh disposable database apply agent.sql. For a previous development
 schema install only the new kc_ai_agent_resolution table from that file.
-Quiesce workers and reconcile old pending rows against their checkpoint
-and receipts first. Historical intents are never safe to replay by default.
+Quiesce workers and reconcile old pending rows against their checkpoint first. Historical intents are never safe to replay by default.
 
-DatabaseReceipts uses disjoint inbox and dispatch namespaces. Use a stable
-tenant-scoped attempt key. Only an inserted dispatch receipt grants a claim.
-Retain receipts across restarts. A crash after claiming requires independent
-reconciliation, never automatic resubmission. Inbox deduplication does not
-make an external effect atomic. No outbox relay is included.
+A claim is one guarded change of the intent from pending to claimed. A crash after claiming requires independent
+reconciliation, never automatic resubmission. No outbox relay is included. A message that arrives twice belongs to the
+Inbox of kariricode/queue.
 
 ## Reproduction
 
@@ -79,7 +75,7 @@ requires the explicit KC_AGENT_PROOF_MARIA opt-in and an ephemeral password.
 
 Local candidate evidence on PHP 8.4.27 with DevKit 1.14.0 includes SQLite
 and PostgreSQL 17.12. The isolated PostgreSQL run used authenticated loopback
-instead of the fixture socket. Lease takeover, registration, authorization, outbox, inbox, claim, uncertainty and
+instead of the fixture socket. Lease takeover, registration, authorization, outbox, claim, uncertainty and
 resolution each produced one winner and 99 expected losing outcomes. The rollback
-tests inject failed outbox, receipt and resolution inserts on SQLite. Local MariaDB, distributed clock skew, external
+tests inject failed outbox and resolution inserts on SQLite. Local MariaDB, distributed clock skew, external
 effects, production recovery and admission remain unverified.

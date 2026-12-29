@@ -26,21 +26,8 @@ final readonly class DatabaseOutboxClaim implements DispatchClaim
             return false;
         }
 
-        $claimed = true === $this->writer->transactional(function (Connection $writer) use ($binding, $attemptKey): bool {
-            if (!DatabaseLease::permits(writer: $writer, record: $this->running, lease: $this->lease) || !$this->acquire($writer)) {
-                return false;
-            }
-
-            $count = $writer->executeStatement(
-                'INSERT INTO kc_ai_agent_receipt (tenant_key, channel, message_key, request_hash) VALUES (?, ?, ?, ?)',
-                [hash('sha256', $binding->tenantId), 'dispatch', hash('sha256', $attemptKey), $binding->requestHash],
-            );
-            if ($count !== 1) {
-                throw QueryException::executeFailed();
-            }
-
-            return true;
-        });
+        $claimed = true === $this->writer->transactional(fn(Connection $writer): bool
+            => DatabaseLease::permits(writer: $writer, record: $this->running, lease: $this->lease) && $this->acquire($writer));
 
         return $claimed && ($this->lease === null || $this->lease->active($this->writer, $this->running));
     }

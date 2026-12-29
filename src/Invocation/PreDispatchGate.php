@@ -127,8 +127,8 @@ final readonly class PreDispatchGate
                 return PreDispatchDecision::AlreadyClaimed;
             }
 
-            // A slow durable claim can cross expiry. Keep the receipt even
-            // when the final context check refuses the external effect.
+            // A slow durable claim can cross expiry. The attempt stays claimed
+            // even when the final context check refuses the external effect.
             return $recheck->matches($binding)
                 ? PreDispatchDecision::Authorized
                 : PreDispatchDecision::BindingMismatch;

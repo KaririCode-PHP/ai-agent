@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Integration\Database\DatabaseLease;
 use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
-use KaririCode\AI\Agent\Integration\Database\DatabaseReceipts;
 use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
 use KaririCode\AI\Agent\Invocation\AuthorizationPolicy;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
@@ -55,28 +54,12 @@ final class OperationalStoreTest extends TestCase
         $this->db->remove();
     }
 
-    public function testReceiptChannelsSurviveRestart(): void
+    public function testAnOpenTransactionRefusesRegistration(): void
     {
-        $binding = $this->initial->binding;
-        $hash = $binding->requestHash;
-        $receipts = new DatabaseReceipts($this->writer);
-        self::assertSame(PersistenceOutcome::Denied, $receipts->record('', 'm', $hash));
-        self::assertSame(PersistenceOutcome::Denied, $receipts->record('tenant-a', 'm', 'bad'));
-        self::assertSame(PersistenceOutcome::Inserted, $receipts->record('tenant-a', 'm', $hash));
-        self::assertTrue($receipts->claim($binding, 'm'));
-        $fresh = new DatabaseReceipts($this->db->open());
-        self::assertFalse($fresh->claim($binding, 'm'));
-        self::assertSame(PersistenceOutcome::Replayed, $fresh->record('tenant-a', 'm', $hash));
-        self::assertSame(PersistenceOutcome::Conflict, $fresh->record('tenant-a', 'm', str_repeat('b', 64)));
-        self::assertSame(PersistenceOutcome::Inserted, $fresh->record('tenant-b', 'm', $hash));
         $this->writer->beginTransaction();
-        self::assertFalse($receipts->claim($binding, 'other'));
         self::assertSame(PersistenceOutcome::Denied, $this->store->register($this->initial, 1));
         $this->writer->rollBack();
-        $this->writer->executeStatement('DROP TABLE kc_ai_agent_receipt');
-        self::assertSame(PersistenceOutcome::Unconfirmed, $receipts->record('tenant-a', 'm', $hash));
-        $this->expectException(QueryException::class);
-        $receipts->claim($binding, 'x');
+        self::assertNull($this->store->load('tenant-a', 'inv-1'));
     }
 
     public function testRegistrationAndTrustedRecovery(): void
@@ -286,19 +269,6 @@ final class OperationalStoreTest extends TestCase
         self::assertFalse((new DatabaseOutboxClaim($this->db->open(), $running))->claim($binding, $attempt));
         $this->uncertain($running);
         self::assertFalse($claim->claim($binding, $attempt));
-    }
-
-    public function testClaimAndReceiptRollBackTogether(): void
-    {
-        $running = $this->running();
-        $claim = new DatabaseOutboxClaim($this->writer, $running);
-        $this->writer->executeStatement("CREATE TRIGGER interrupt BEFORE INSERT ON kc_ai_agent_receipt BEGIN SELECT RAISE(ABORT, 'stop'); END");
-        $this->expectException(QueryException::class);
-        try {
-            $claim->claim($running->checkpoint->binding, $running->checkpoint->identity->attemptId);
-        } finally {
-            self::assertSame(['pending'], $this->writer->executeQuery('SELECT status FROM kc_ai_agent_outbox')->fetchFirstColumn());
-        }
     }
 
     public function testResolutionRequiresExactIndependentEvidence(): void

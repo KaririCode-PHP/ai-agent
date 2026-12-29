@@ -5,7 +5,6 @@ declare(strict_types=1);
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
 use KaririCode\AI\Agent\Integration\Database\DatabaseLease;
 use KaririCode\AI\Agent\Integration\Database\DatabaseOutboxClaim;
-use KaririCode\AI\Agent\Integration\Database\DatabaseReceipts;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Persistence\CheckpointRecord;
@@ -85,7 +84,6 @@ try {
         'register' => static fn(): PersistenceOutcome => $store()->register($initial, 1),
         'authorize' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($authorized, 2), $initial->revision),
         'outbox' => static fn(): PersistenceOutcome => $store()->commitTransition(next: new CheckpointRecord($running, 3), expectedRevision: $authorized->revision, outbox: $intent),
-        'inbox' => static fn(): PersistenceOutcome => (new DatabaseReceipts($db->open()))->record('tenant-a', 'm', $initial->binding->requestHash),
         'claim' => static fn(): PersistenceOutcome => (new DatabaseOutboxClaim($db->open(), new CheckpointRecord($running, 3)))->claim($running->binding, $running->identity->attemptId) ? PersistenceOutcome::Inserted : PersistenceOutcome::Replayed,
         'uncertain' => static fn(): PersistenceOutcome => $store()->commitTransition(new CheckpointRecord($unknown, 4), $running->revision),
         'resolve' => static fn(): PersistenceOutcome => $store()->reconcile(tenantId: 'tenant-a', invocationId: 'inv-1', fence: 5),

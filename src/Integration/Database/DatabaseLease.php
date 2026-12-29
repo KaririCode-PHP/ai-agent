@@ -68,7 +68,7 @@ final readonly class DatabaseLease
         return $lease->active($writer, $record);
     }
 
-    /** Recheck after a possibly slow receipt commit before granting dispatch. */
+    /** Recheck after a possibly slow claim before granting dispatch. */
     public function active(Connection $writer, CheckpointRecord $record): bool
     {
         $checkpoint = $record->checkpoint;

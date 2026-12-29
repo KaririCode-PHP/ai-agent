@@ -25,14 +25,6 @@ CREATE TABLE kc_ai_agent_outbox (
     FOREIGN KEY (tenant_key, invocation_key) REFERENCES kc_ai_agent_checkpoint (tenant_key, invocation_key)
 );
 
-CREATE TABLE kc_ai_agent_receipt (
-    tenant_key CHAR(64) NOT NULL,
-    channel VARCHAR(16) NOT NULL,
-    message_key CHAR(64) NOT NULL,
-    request_hash CHAR(64) NOT NULL,
-    PRIMARY KEY (tenant_key, channel, message_key)
-);
-
 CREATE TABLE kc_ai_agent_resolution (
     tenant_key CHAR(64) NOT NULL,
     invocation_key CHAR(64) NOT NULL,
