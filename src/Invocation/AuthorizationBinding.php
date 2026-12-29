@@ -7,7 +7,6 @@ namespace KaririCode\AI\Agent\Invocation;
 use DateTimeImmutable;
 use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
-use KaririCode\Serializer\Core\CanonicalJson;
 
 /**
  * Binds an intent to an authenticated context and an expiry, for comparison
@@ -21,16 +20,12 @@ use KaririCode\Serializer\Core\CanonicalJson;
  */
 final readonly class AuthorizationBinding
 {
-    public string $requestHash;
-
     private function __construct(
         public string $actorId,
         public string $tenantId,
         public InvocationTarget $target,
         public DateTimeImmutable $expiresAt,
-    ) {
-        $this->requestHash = self::digest(actor: $actorId, tenant: $tenantId, target: $target);
-    }
+    ) {}
 
     public static function capture(
         ContextStorage $context,
@@ -43,18 +38,20 @@ final readonly class AuthorizationBinding
             return null;
         }
 
-        $actor = $identity->subject;
         $tenant = $identity->claim('tenant_id');
-        if (!\is_string($tenant) || !InvocationText::isBounded($actor, 128) || !InvocationText::isBounded($tenant, 128)) {
+        if (!\is_string($tenant)) {
             return null;
         }
 
-        return new self(
-            actorId: $actor,
-            tenantId: $tenant,
-            target: $target,
-            expiresAt: $expiresAt,
-        );
+        return self::restore(actorId: $identity->subject, tenantId: $tenant, target: $target, expiresAt: $expiresAt);
+    }
+
+    /** The binding as a store kept it. Its expiry may have passed, and it says nothing about who is there now. */
+    public static function restore(string $actorId, string $tenantId, InvocationTarget $target, DateTimeImmutable $expiresAt): ?self
+    {
+        return InvocationText::isBounded($actorId, 128) && InvocationText::isBounded($tenantId, 128)
+            ? new self(actorId: $actorId, tenantId: $tenantId, target: $target, expiresAt: $expiresAt)
+            : null;
     }
 
     public function matchesContext(
@@ -77,17 +74,5 @@ final readonly class AuthorizationBinding
         return $this->actorId === $other->actorId
             && $this->tenantId === $other->tenantId
             && $this->target->equals($other->target);
-    }
-
-    private static function digest(string $actor, string $tenant, InvocationTarget $target): string
-    {
-        return hash('sha256', CanonicalJson::of([
-            'actor_id' => $actor,
-            'tenant_id' => $tenant,
-            'action' => $target->action,
-            'resource' => $target->resource,
-            'tool' => $target->tool,
-            'arguments_digest' => $target->argumentsDigest,
-        ]));
     }
 }

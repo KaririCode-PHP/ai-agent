@@ -33,6 +33,7 @@ enum AgentCode: int implements ErrorCode
 {
     case InvalidLimit = 5800;
     case OpenTransaction = 5801;
+    case CorruptRecord = 5802;
 
     #[\Override]
     public static function prefix(): string

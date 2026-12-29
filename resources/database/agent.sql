@@ -1,8 +1,28 @@
+-- The invocations of kariricode/ai-agent, for SQLite, PostgreSQL, MySQL and MariaDB.
+-- MySQL and MariaDB need a database with the character set utf8mb4.
+--
+-- tenant_key, invocation_key and replay_key are the SHA-256 of tenant_id, invocation_id and idempotency_key.
+-- The library looks for them alone, because databases differ in how they compare text.
+-- A time is the number of microseconds since 1970 in UTC.
+--
+-- docs/adr/ADR-002-one-attempt-per-invocation.md says how long to keep a row and how to delete it.
+
 CREATE TABLE kc_ai_agent_checkpoint (
     tenant_key CHAR(64) NOT NULL,
     invocation_key CHAR(64) NOT NULL,
     replay_key CHAR(64) NOT NULL,
     binding_hash CHAR(64) NOT NULL,
+    tenant_id VARCHAR(128) NOT NULL,
+    invocation_id VARCHAR(128) NOT NULL,
+    correlation_id VARCHAR(128) NOT NULL,
+    idempotency_key VARCHAR(255) NOT NULL,
+    attempt_id VARCHAR(128) NOT NULL,
+    actor_id VARCHAR(128) NOT NULL,
+    target_action VARCHAR(128) NOT NULL,
+    target_resource VARCHAR(512) NOT NULL,
+    target_tool VARCHAR(128) NOT NULL,
+    arguments_digest CHAR(64) NOT NULL,
+    expires_at BIGINT NOT NULL,
     phase VARCHAR(24) NOT NULL,
     revision BIGINT NOT NULL CHECK (revision >= 0),
     fence BIGINT NOT NULL CHECK (fence > 0),

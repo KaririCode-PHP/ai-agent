@@ -7,197 +7,121 @@ namespace KaririCode\AI\Agent\Tests\Unit;
 use DateTimeImmutable;
 use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
 use KaririCode\AI\Agent\Invocation\InvocationTarget;
+use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
 use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
-use KaririCode\Contract\Context\ContextStorage;
 use KaririCode\Contract\Security\Identity;
-use KaririCode\Serializer\Core\CanonicalJson;
-use KaririCode\Serializer\Core\StrictJsonReader;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
+/** An authorization of ana from acme that was captured at second 100 and expires at second 200. */
 final class AuthorizationBindingTest extends TestCase
 {
-    private const string ARGUMENT_DIGEST = 'bb3fabc4c555f0601ec17de4a73f086c92a06e2cd97d6e29a2e4fdfa75cce9b1';
-    private const string REQUEST_DIGEST = '59d5b81e5557c4c223a65cd86ea05a5628cf57fb378a48be28965c3505262cfa';
-    private const string EVALUATION = '2026-12-22T10:15:00Z';
-    private const string EXPIRY = '2026-12-22T10:25:00Z';
-
     #[Test]
-    public function canonicalEnvelopeMatchesIndependentFixture(): void
+    public function takesThePersonAndTheTenantFromTheContext(): void
     {
-        $arguments = file_get_contents(__DIR__ . '/../fixtures/invocation.arguments.json');
-        self::assertNotFalse($arguments);
-        self::assertSame(self::ARGUMENT_DIGEST, hash('sha256', CanonicalJson::of(StrictJsonReader::read($arguments))));
-        $binding = $this->binding();
+        $binding = self::capture(new SyntheticIdentity('ana', 'acme'));
 
-        self::assertSame(self::REQUEST_DIGEST, $binding->requestHash);
-        self::assertSame('actor_synthetic_001', $binding->actorId);
-        self::assertSame('tenant_alpha', $binding->tenantId);
-        self::assertSame(self::ARGUMENT_DIGEST, $binding->target->argumentsDigest);
+        self::assertSame(['ana', 'acme'], [$binding?->actorId, $binding?->tenantId]);
+        self::assertEquals([self::target(), new DateTimeImmutable('@200')], [$binding?->target, $binding?->expiresAt]);
     }
 
     #[Test]
-    public function acceptsExactActorAndTenantCharacterLimits(): void
+    public function acceptsTheLongestNames(): void
     {
-        $actor = str_repeat('😀', 128);
-        $tenant = str_repeat('é', 128);
-        $binding = AuthorizationBinding::capture(
-            context: $this->context(new SyntheticIdentity($actor, $tenant)),
-            target: $this->target(),
-            expiresAt: new DateTimeImmutable(self::EXPIRY),
-            at: new DateTimeImmutable(self::EVALUATION),
-        );
-        self::assertNotNull($binding);
-        self::assertSame($actor, $binding->actorId);
-        self::assertSame($tenant, $binding->tenantId);
+        $binding = self::capture(new SyntheticIdentity(str_repeat('😀', 128), str_repeat('é', 128)));
+
+        self::assertSame([str_repeat('😀', 128), str_repeat('é', 128)], [$binding?->actorId, $binding?->tenantId]);
     }
 
     #[Test]
     #[Group('fail-closed')]
-    #[DataProvider('invalidContexts')]
-    public function refusesMissingAnonymousOrInvalidIdentity(?Identity $identity): void
+    #[DataProvider('strangers')]
+    public function refusesAContextWithoutAPersonOfATenant(?Identity $identity): void
     {
-        $binding = AuthorizationBinding::capture(
-            context: $this->context($identity),
-            target: $this->target(),
-            expiresAt: new DateTimeImmutable(self::EXPIRY),
-            at: new DateTimeImmutable(self::EVALUATION),
-        );
-
-        self::assertNull($binding);
-        self::assertFalse($this->binding()->matchesContext(
-            context: $this->context($identity),
-            target: $this->target(),
-            at: new DateTimeImmutable(self::EVALUATION),
-        ));
+        self::assertNull(self::capture($identity));
+        self::assertFalse(self::approved()->matchesContext(context: new SyntheticContext($identity), target: self::target(), at: new DateTimeImmutable('@100')));
     }
 
     /** @return iterable<string, array{?Identity}> */
-    public static function invalidContexts(): iterable
+    public static function strangers(): iterable
     {
-        yield 'missing identity' => [null];
-        yield 'anonymous' => [new SyntheticIdentity(subject: 'actor_synthetic_001', tenant: 'tenant_alpha', anonymous: true)];
-        yield 'empty actor' => [new SyntheticIdentity('', 'tenant_alpha')];
-        yield 'empty tenant' => [new SyntheticIdentity('actor_synthetic_001', '')];
-        yield 'null tenant' => [new SyntheticIdentity('actor_synthetic_001', null)];
-        yield 'array tenant' => [new SyntheticIdentity('actor_synthetic_001', ['tenant_alpha'])];
-        yield 'numeric tenant' => [new SyntheticIdentity('actor_synthetic_001', 1)];
-        yield 'invalid actor encoding' => [new SyntheticIdentity("\xFF", 'tenant_alpha')];
-        yield 'invalid tenant encoding' => [new SyntheticIdentity('actor_synthetic_001', "\xFF")];
-        yield 'actor with a line break' => [new SyntheticIdentity("actor\nadmin", 'tenant_alpha')];
-        yield 'tenant with a NUL' => [new SyntheticIdentity('actor_synthetic_001', "tenant_alpha\0")];
-        yield 'oversized actor' => [new SyntheticIdentity(str_repeat('a', 129), 'tenant_alpha')];
-        yield 'oversized tenant' => [new SyntheticIdentity('actor_synthetic_001', str_repeat('a', 129))];
+        yield 'nobody' => [null];
+        yield 'anonymous' => [new SyntheticIdentity(subject: 'ana', tenant: 'acme', anonymous: true)];
+        foreach (['empty' => '', 'not UTF-8' => "\xFF", 'with a line break' => "ana\nadmin", 'with a NUL' => "acme\0", 'too long' => str_repeat('a', 129)] as $what => $name) {
+            yield "person {$what}" => [new SyntheticIdentity($name, 'acme')];
+            yield "tenant {$what}" => [new SyntheticIdentity('ana', $name)];
+        }
+        yield 'no tenant' => [new SyntheticIdentity('ana', null)];
+        yield 'a list of tenants' => [new SyntheticIdentity('ana', ['acme'])];
+        yield 'a number as tenant' => [new SyntheticIdentity('ana', 1)];
     }
 
     #[Test]
     #[Group('fail-closed')]
-    #[DataProvider('changedRequests')]
-    public function rejectsAnyChangedBinding(
-        string $actor,
-        string $tenant,
-        string $action,
-        string $resource,
-        string $tool,
-        string $digest,
-    ): void {
-        $target = InvocationTarget::fromDigest(action: $action, resource: $resource, tool: $tool, argumentsDigest: $digest);
-        self::assertNotNull($target);
+    #[DataProvider('others')]
+    public function matchesNothingButWhatWasApproved(SyntheticIdentity $identity, InvocationTarget $target): void
+    {
+        $other = self::capture($identity, $target);
 
-        $binding = $this->binding();
-        $fresh = AuthorizationBinding::capture(
-            context: $this->context(new SyntheticIdentity($actor, $tenant)),
-            target: $target,
-            expiresAt: new DateTimeImmutable(self::EXPIRY),
-            at: new DateTimeImmutable(self::EVALUATION),
-        );
-        self::assertNotNull($fresh);
-        self::assertFalse($binding->sameRequest($fresh));
-        self::assertNotSame($binding->requestHash, $fresh->requestHash);
-        self::assertFalse($binding->matchesContext(
-            context: $this->context(new SyntheticIdentity($actor, $tenant)),
-            target: $target,
-            at: new DateTimeImmutable(self::EVALUATION),
-        ));
+        self::assertNotNull($other);
+        self::assertFalse(self::approved()->sameRequest($other));
+        self::assertFalse(self::approved()->matchesContext(context: new SyntheticContext($identity), target: $target, at: new DateTimeImmutable('@100')));
     }
 
-    /** @return iterable<string, array{string, string, string, string, string, string}> */
-    public static function changedRequests(): iterable
+    /** @return iterable<string, array{SyntheticIdentity, InvocationTarget}> */
+    public static function others(): iterable
     {
-        yield 'actor' => ['actor_beta', 'tenant_alpha', 'read', 'invoice_synthetic_001', 'invoice.read', self::ARGUMENT_DIGEST];
-        yield 'tenant' => ['actor_synthetic_001', 'tenant_beta', 'read', 'invoice_synthetic_001', 'invoice.read', self::ARGUMENT_DIGEST];
-        yield 'action' => ['actor_synthetic_001', 'tenant_alpha', 'write', 'invoice_synthetic_001', 'invoice.read', self::ARGUMENT_DIGEST];
-        yield 'resource' => ['actor_synthetic_001', 'tenant_alpha', 'read', 'invoice_synthetic_002', 'invoice.read', self::ARGUMENT_DIGEST];
-        yield 'tool' => ['actor_synthetic_001', 'tenant_alpha', 'read', 'invoice_synthetic_001', 'invoice.write', self::ARGUMENT_DIGEST];
-        yield 'digest' => ['actor_synthetic_001', 'tenant_alpha', 'read', 'invoice_synthetic_001', 'invoice.read', str_repeat('b', 64)];
+        $ana = new SyntheticIdentity('ana', 'acme');
+
+        yield 'person' => [new SyntheticIdentity('eve', 'acme'), self::target()];
+        yield 'tenant' => [new SyntheticIdentity('ana', 'globex'), self::target()];
+        yield 'action' => [$ana, self::target(action: 'invoice.refund')];
+        yield 'resource' => [$ana, self::target(resource: 'invoice/43')];
+        yield 'tool' => [$ana, self::target(tool: 'billing.refund_invoice')];
+        yield 'arguments' => [$ana, self::target(arguments: '{"invoice":"43"}')];
     }
 
     #[Test]
     #[Group('fail-closed')]
-    public function expiryIsExclusiveAndNotPartOfSemanticDigest(): void
+    public function theMomentOfTheExpiryIsTooLate(): void
     {
-        $binding = $this->binding();
-        $context = $this->context(new SyntheticIdentity('actor_synthetic_001', 'tenant_alpha'));
-        self::assertTrue($binding->matchesContext(
-            context: $context,
-            target: $this->target(),
-            at: new DateTimeImmutable('2026-12-22T10:24:59.999999Z'),
-        ));
-        self::assertFalse($binding->matchesContext(
-            context: $context,
-            target: $this->target(),
-            at: new DateTimeImmutable(self::EXPIRY),
-        ));
-        self::assertFalse($binding->matchesContext(
-            context: $context,
-            target: $this->target(),
-            at: new DateTimeImmutable('2026-12-22T10:25:01Z'),
-        ));
-        $renewed = AuthorizationBinding::capture(
-            context: $context,
-            target: $this->target(),
-            expiresAt: new DateTimeImmutable('2026-12-22T10:35:00Z'),
-            at: new DateTimeImmutable(self::EXPIRY),
-        );
-        self::assertNotNull($renewed);
-        self::assertTrue($binding->sameRequest($renewed));
-        self::assertSame($binding->requestHash, $renewed->requestHash);
-        self::assertFalse($binding->matchesContext(context: $context, target: $this->target(), at: new DateTimeImmutable(self::EXPIRY)));
+        $ana = new SyntheticIdentity('ana', 'acme');
+
+        self::assertNull(self::capture($ana, at: '@200'));
+        self::assertNotNull(self::capture($ana, at: '@199.999999'));
+        self::assertTrue(self::approved()->matchesContext(context: new SyntheticContext($ana), target: self::target(), at: new DateTimeImmutable('@199.999999')));
+        self::assertFalse(self::approved()->matchesContext(context: new SyntheticContext($ana), target: self::target(), at: new DateTimeImmutable('@200')));
     }
 
-    private function binding(): AuthorizationBinding
+    #[Test]
+    public function anotherExpiryIsNotAnotherRequest(): void
     {
-        $binding = AuthorizationBinding::capture(
-            context: $this->context(new SyntheticIdentity('actor_synthetic_001', 'tenant_alpha')),
-            target: $this->target(),
-            expiresAt: new DateTimeImmutable(self::EXPIRY),
-            at: new DateTimeImmutable(self::EVALUATION),
-        );
-        self::assertNotNull($binding);
+        $later = AuthorizationBinding::restore(actorId: 'ana', tenantId: 'acme', target: self::target(), expiresAt: new DateTimeImmutable('@900'));
 
-        return $binding;
+        self::assertNotNull($later);
+        self::assertTrue(self::approved()->sameRequest($later));
     }
 
-    private function target(): InvocationTarget
+    private static function approved(): AuthorizationBinding
     {
-        $target = InvocationTarget::fromDigest(
-            action: 'read',
-            resource: 'invoice_synthetic_001',
-            tool: 'invoice.read',
-            argumentsDigest: self::ARGUMENT_DIGEST,
-        );
-        self::assertNotNull($target);
-
-        return $target;
+        return self::capture(new SyntheticIdentity('ana', 'acme')) ?? throw new \LogicException('The authorization of the test is not a valid one.');
     }
 
-    private function context(?Identity $identity): ContextStorage
+    private static function capture(?Identity $identity, ?InvocationTarget $target = null, string $at = '@100'): ?AuthorizationBinding
     {
-        $context = $this->createMock(ContextStorage::class);
-        $context->expects(self::any())->method('find')->with(Identity::class)->willReturn($identity);
+        return AuthorizationBinding::capture(
+            context: new SyntheticContext($identity),
+            target: $target ?? self::target(),
+            expiresAt: new DateTimeImmutable('@200'),
+            at: new DateTimeImmutable($at),
+        );
+    }
 
-        return $context;
+    private static function target(string $action = 'invoice.pay', string $resource = 'invoice/42', string $tool = 'billing.pay_invoice', string $arguments = '{"invoice":"42"}'): InvocationTarget
+    {
+        return InvocationTarget::fromDigest(action: $action, resource: $resource, tool: $tool, argumentsDigest: hash('sha256', $arguments))
+            ?? throw new \LogicException('The target of the test is not a valid one.');
     }
 }

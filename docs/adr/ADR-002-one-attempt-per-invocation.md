@@ -68,8 +68,8 @@ Each state keeps the time at which it was reached. A time is written once.
 
 - The four ids, the person, the tenant, the action, the resource, the tool, the digest of the arguments and the expiry.
   A process with nothing in memory rebuilds the record from them.
-- A hash over those fields. It shows a row that was changed by hand or damaged. It does not stop somebody who can write
-  to the table.
+- A hash over those fields. It shows a row that was changed by hand or damaged, and such a row is refused with an
+  exception. It does not stop somebody who can write to the table.
 - The state, the times, and a reference to what proves the end: an id that the effect returned, or the evidence.
 - Each piece of evidence, also the one that contradicts the stored end.
 

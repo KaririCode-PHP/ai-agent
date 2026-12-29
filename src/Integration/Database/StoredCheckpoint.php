@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+namespace KaririCode\AI\Agent\Integration\Database;
+
+use DateTimeImmutable;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
+use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
+use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+use KaririCode\AI\Agent\Invocation\InvocationIdentity;
+use KaririCode\AI\Agent\Invocation\InvocationTarget;
+use KaririCode\AI\Agent\Lifecycle\InvocationState;
+use KaririCode\Serializer\Core\CanonicalJson;
+
+/**
+ * An invocation as a row of kc_ai_agent_checkpoint, and back.
+ *
+ * The columns of the proposal are written once. The hash over them shows a row
+ * that was changed by hand or damaged. It does not stop somebody who can write
+ * to the table, because that person can write the hash too.
+ *
+ * @internal
+ */
+final class StoredCheckpoint
+{
+    /** @return array{tenant_key: string, invocation_key: string, replay_key: string, binding_hash: string} */
+    public static function keys(InvocationCheckpoint $checkpoint): array
+    {
+        return [
+            'tenant_key' => hash('sha256', $checkpoint->binding->tenantId),
+            'invocation_key' => hash('sha256', $checkpoint->identity->invocationId),
+            'replay_key' => hash('sha256', $checkpoint->identity->idempotencyKey),
+            // As text, because canonical JSON refuses an integer that a double cannot hold, such as the year 9999.
+            'binding_hash' => hash('sha256', CanonicalJson::of(array_map(strval(...), self::proposal($checkpoint)))),
+        ];
+    }
+
+    /** @return array<string, int|string> what was proposed, in columns that never change */
+    public static function proposal(InvocationCheckpoint $checkpoint): array
+    {
+        return [
+            'tenant_id' => $checkpoint->binding->tenantId,
+            'invocation_id' => $checkpoint->identity->invocationId,
+            'correlation_id' => $checkpoint->identity->correlationId,
+            'idempotency_key' => $checkpoint->identity->idempotencyKey,
+            'attempt_id' => $checkpoint->identity->attemptId,
+            'actor_id' => $checkpoint->binding->actorId,
+            'target_action' => $checkpoint->binding->target->action,
+            'target_resource' => $checkpoint->binding->target->resource,
+            'target_tool' => $checkpoint->binding->target->tool,
+            'arguments_digest' => $checkpoint->binding->target->argumentsDigest,
+            'expires_at' => self::micros($checkpoint->binding->expiresAt),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @throws CorruptRecordException
+     */
+    public static function restore(array $row): InvocationCheckpoint
+    {
+        $text = static fn(string $column): string => self::text($row[$column] ?? null);
+        $number = static fn(string $column): int => self::number($row[$column] ?? null);
+
+        $identity = InvocationIdentity::from(
+            invocationId: $text('invocation_id'),
+            correlationId: $text('correlation_id'),
+            idempotencyKey: $text('idempotency_key'),
+            attemptId: $text('attempt_id'),
+        );
+        $target = InvocationTarget::fromDigest(
+            action: $text('target_action'),
+            resource: $text('target_resource'),
+            tool: $text('target_tool'),
+            argumentsDigest: $text('arguments_digest'),
+        );
+        $binding = $target === null ? null : AuthorizationBinding::restore(
+            actorId: $text('actor_id'),
+            tenantId: $text('tenant_id'),
+            target: $target,
+            expiresAt: self::time($number('expires_at')),
+        );
+        $state = InvocationState::tryFrom($text('phase'));
+        if ($identity === null || $binding === null || $state === null) {
+            throw CorruptRecordException::changedRow();
+        }
+
+        $checkpoint = InvocationCheckpoint::proposed($identity, $binding)->stored(state: $state, revision: $number('revision'), fence: $number('fence'));
+        foreach (self::keys($checkpoint) as $column => $expected) {
+            if ($text($column) !== $expected) {
+                throw CorruptRecordException::changedRow();
+            }
+        }
+
+        return $checkpoint;
+    }
+
+    public static function micros(DateTimeImmutable $at): int
+    {
+        return (int) $at->format('Uu');
+    }
+
+    private static function time(int $micros): DateTimeImmutable
+    {
+        return DateTimeImmutable::createFromTimestamp(intdiv($micros, 1_000_000))->setMicrosecond($micros % 1_000_000);
+    }
+
+    private static function text(mixed $value): string
+    {
+        return \is_string($value) ? $value : throw CorruptRecordException::changedRow();
+    }
+
+    /** A session can be set to return every number as text. */
+    private static function number(mixed $value): int
+    {
+        if (\is_string($value) && (string) (int) $value === $value) {
+            $value = (int) $value;
+        }
+
+        return \is_int($value) && $value >= 0 ? $value : throw CorruptRecordException::changedRow();
+    }
+}

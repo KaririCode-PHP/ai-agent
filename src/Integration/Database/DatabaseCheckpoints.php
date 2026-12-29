@@ -18,7 +18,6 @@ use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use KaririCode\Database\Contract\Connection;
 use KaririCode\Database\Enum\ParameterType;
 use KaririCode\Database\Exception\QueryException;
-use KaririCode\Serializer\Core\CanonicalJson;
 
 /**
  * Keeps one row for each invocation in the tables of resources/database/agent.sql.
@@ -35,12 +34,11 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     private string $owner;
 
     /**
-     * @param Closure(string, string): ?InvocationCheckpoint $original the proposal of a tenant and an invocation id
+     * @param Connection $writer a session on the primary server, because a replica can answer with an older state
      * @param Closure(): DateTimeImmutable $now
      */
     public function __construct(
         private Connection $writer,
-        private Closure $original,
         private InvocationLimits $limits,
         private Closure $now,
     ) {
@@ -51,12 +49,17 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     public function register(InvocationCheckpoint $proposed): PersistenceOutcome
     {
         $this->refuseOpenTransaction();
+        $row = [
+            ...StoredCheckpoint::keys($proposed),
+            ...StoredCheckpoint::proposal($proposed),
+            'phase' => InvocationState::Proposed->value,
+            'revision' => 0,
+            'fence' => 1,
+            'lease_owner' => $this->owner,
+            'lease_until' => $this->leaseFrom(($this->now)()),
+        ];
         try {
-            $this->execute(
-                "INSERT INTO kc_ai_agent_checkpoint (tenant_key, invocation_key, replay_key, binding_hash, phase, revision, fence, lease_owner, lease_until)
-                    VALUES (?, ?, ?, ?, 'proposed', 0, 1, ?, ?)",
-                [...self::keys($proposed), self::digest($proposed), $this->owner, $this->leaseFrom(($this->now)())],
-            );
+            $this->writer->insert(table: 'kc_ai_agent_checkpoint', data: $row, types: self::types(array_values($row)));
 
             return PersistenceOutcome::Inserted;
         } catch (QueryException $failure) {
@@ -67,14 +70,15 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     /** What the store already holds for the invocation or for its key; null when it holds neither. */
     private function compare(InvocationCheckpoint $proposed): ?PersistenceOutcome
     {
+        $keys = StoredCheckpoint::keys($proposed);
         $row = $this->writer->executeQuery(
             'SELECT binding_hash FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND (invocation_key = ? OR replay_key = ?)',
-            self::keys($proposed),
+            [$keys['tenant_key'], $keys['invocation_key'], $keys['replay_key']],
         )->fetchNumeric();
 
         return match ($row) {
             false => null,
-            [self::digest($proposed)] => PersistenceOutcome::Replayed,
+            [$keys['binding_hash']] => PersistenceOutcome::Replayed,
             default => PersistenceOutcome::Conflict,
         };
     }
@@ -83,23 +87,11 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     public function load(string $tenantId, string $invocationId): ?InvocationCheckpoint
     {
         $row = $this->writer->executeQuery(
-            'SELECT binding_hash, phase, revision, fence FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND invocation_key = ?',
+            'SELECT * FROM kc_ai_agent_checkpoint WHERE tenant_key = ? AND invocation_key = ?',
             [hash('sha256', $tenantId), hash('sha256', $invocationId)],
         )->fetchAssociative();
-        if ($row === false) {
-            return null;
-        }
 
-        $original = ($this->original)($tenantId, $invocationId);
-        if ($original === null || ($row['binding_hash'] ?? null) !== self::digest($original)) {
-            throw QueryException::introspectionFailed();
-        }
-
-        return $original->stored(
-            state: self::state($row['phase'] ?? null),
-            revision: self::number($row['revision'] ?? null),
-            fence: self::number($row['fence'] ?? null),
-        );
+        return $row === false ? null : StoredCheckpoint::restore($row);
     }
 
     #[\Override]
@@ -152,7 +144,7 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
      */
     private function replace(InvocationCheckpoint $from, InvocationCheckpoint $to, DateTimeImmutable $at): bool
     {
-        [$tenant, $invocation] = self::keys($from);
+        $keys = StoredCheckpoint::keys($from);
         $holds = $from->fence === $to->fence;
         $written = $this->execute(
             'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, fence = ?, lease_owner = ?, lease_until = ?
@@ -160,8 +152,8 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
                 AND ' . ($holds ? 'lease_owner = ?' : 'lease_until <= ?'),
             [
                 $to->state->value, $to->revision, $to->fence, $this->owner, $to->state->isTerminal() ? null : $this->leaseFrom($at),
-                $tenant, $invocation, self::digest($from), $from->state->value, $from->revision, $from->fence,
-                $holds ? $this->owner : self::micros($at),
+                $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision, $from->fence,
+                $holds ? $this->owner : StoredCheckpoint::micros($at),
             ],
         );
 
@@ -171,16 +163,16 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     /** Runs in a transaction: the end and its evidence are written together. */
     private function settle(InvocationCheckpoint $from, InvocationCheckpoint $to, ReconciliationRecord $evidence): bool
     {
-        [$tenant, $invocation] = self::keys($from);
+        $keys = StoredCheckpoint::keys($from);
         $written = $this->execute(
             'UPDATE kc_ai_agent_checkpoint SET phase = ?, revision = ?, lease_until = NULL
                 WHERE tenant_key = ? AND invocation_key = ? AND binding_hash = ? AND phase = ? AND revision = ?',
-            [$to->state->value, $to->revision, $tenant, $invocation, self::digest($from), $from->state->value, $from->revision],
+            [$to->state->value, $to->revision, $keys['tenant_key'], $keys['invocation_key'], $keys['binding_hash'], $from->state->value, $from->revision],
         );
         if ($written === 1) {
             $this->execute(
                 'INSERT INTO kc_ai_agent_resolution (tenant_key, invocation_key, evidence_ref, evidence_key, resolved_phase) VALUES (?, ?, ?, ?, ?)',
-                [$tenant, $invocation, $evidence->evidence, hash('sha256', $evidence->evidence), $to->state->value],
+                [$keys['tenant_key'], $keys['invocation_key'], $evidence->evidence, hash('sha256', $evidence->evidence), $to->state->value],
             );
         }
 
@@ -197,54 +189,24 @@ final readonly class DatabaseCheckpoints implements CheckpointStore
     /** @param list<int|string|null> $params */
     private function execute(string $sql, array $params): int
     {
-        return $this->writer->executeStatement(sql: $sql, params: $params, types: array_map(
+        return $this->writer->executeStatement(sql: $sql, params: $params, types: self::types($params));
+    }
+
+    /**
+     * @param list<int|string|null> $params
+     *
+     * @return list<int>
+     */
+    private static function types(array $params): array
+    {
+        return array_map(
             static fn(int|string|null $value): int => (\is_int($value) ? ParameterType::INTEGER : ParameterType::STRING)->value,
             $params,
-        ));
+        );
     }
 
     private function leaseFrom(DateTimeImmutable $at): int
     {
-        return self::micros($at->modify("+{$this->limits->leaseSeconds} seconds"));
-    }
-
-    private static function micros(DateTimeImmutable $at): int
-    {
-        return (int) $at->format('Uu');
-    }
-
-    /** @return array{string, string, string} */
-    private static function keys(InvocationCheckpoint $checkpoint): array
-    {
-        return [
-            hash('sha256', $checkpoint->binding->tenantId),
-            hash('sha256', $checkpoint->identity->invocationId),
-            hash('sha256', $checkpoint->identity->idempotencyKey),
-        ];
-    }
-
-    private static function digest(InvocationCheckpoint $checkpoint): string
-    {
-        return hash('sha256', CanonicalJson::of([
-            ...self::keys($checkpoint),
-            $checkpoint->identity->correlationId,
-            $checkpoint->identity->attemptId,
-            $checkpoint->binding->requestHash,
-            $checkpoint->binding->expiresAt->format('U.u'),
-        ]));
-    }
-
-    private static function state(mixed $value): InvocationState
-    {
-        return (\is_string($value) ? InvocationState::tryFrom($value) : null) ?? throw QueryException::introspectionFailed();
-    }
-
-    private static function number(mixed $value): int
-    {
-        if (\is_int($value) || (\is_string($value) && (string) (int) $value === $value)) {
-            return (int) $value;
-        }
-
-        throw QueryException::introspectionFailed();
+        return StoredCheckpoint::micros($at->modify("+{$this->limits->leaseSeconds} seconds"));
     }
 }

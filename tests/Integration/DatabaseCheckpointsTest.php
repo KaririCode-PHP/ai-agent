@@ -6,14 +6,20 @@ namespace KaririCode\AI\Agent\Tests\Integration;
 
 use Closure;
 use DateTimeImmutable;
+use KaririCode\AI\Agent\Exception\CorruptRecordException;
 use KaririCode\AI\Agent\Exception\OpenTransactionException;
 use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\Invocation\AuthorizationBinding;
 use KaririCode\AI\Agent\Invocation\InvocationCheckpoint;
+use KaririCode\AI\Agent\Invocation\InvocationIdentity;
+use KaririCode\AI\Agent\Invocation\InvocationTarget;
 use KaririCode\AI\Agent\Lifecycle\InvocationObservation;
 use KaririCode\AI\Agent\Lifecycle\InvocationState;
 use KaririCode\AI\Agent\Persistence\PersistenceOutcome;
 use KaririCode\AI\Agent\Persistence\ReconciliationRecord;
 use KaririCode\AI\Agent\Tests\Support\Proposal;
+use KaririCode\AI\Agent\Tests\Support\SyntheticContext;
+use KaririCode\AI\Agent\Tests\Support\SyntheticIdentity;
 use KaririCode\AI\Agent\ValueObject\InvocationLimits;
 use KaririCode\Database\Exception\QueryException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -54,6 +60,68 @@ final class DatabaseCheckpointsTest extends StoreTestCase
 
             self::assertEquals($held, $this->worker()->load('acme', "inv-{$number}"));
         }
+    }
+
+    #[Test]
+    public function theLongestValuesComeBackWhole(): void
+    {
+        $identity = InvocationIdentity::from(
+            invocationId: str_repeat('😀', 128),
+            correlationId: str_repeat('é', 128),
+            idempotencyKey: str_repeat('k', 255),
+            attemptId: str_repeat('語', 128),
+        );
+        $target = InvocationTarget::fromDigest(
+            action: str_repeat('😀', 128),
+            resource: str_repeat('😀', 512),
+            tool: str_repeat('ß', 128),
+            argumentsDigest: hash('sha256', '{}'),
+        );
+        self::assertNotNull($identity);
+        self::assertNotNull($target);
+        $binding = AuthorizationBinding::capture(
+            context: new SyntheticContext(new SyntheticIdentity(str_repeat('ã', 128), str_repeat('😀', 128))),
+            target: $target,
+            expiresAt: new DateTimeImmutable('9999-12-31 23:59:59.999999 UTC'),
+            at: new DateTimeImmutable('@0'),
+        );
+        self::assertNotNull($binding);
+        $proposed = InvocationCheckpoint::proposed($identity, $binding);
+
+        self::assertSame(PersistenceOutcome::Inserted, $this->worker()->register($proposed));
+        self::assertEquals($proposed, $this->worker()->load(str_repeat('😀', 128), str_repeat('😀', 128)));
+    }
+
+    #[Test]
+    #[Group('fail-closed')]
+    #[DataProvider('changedColumns')]
+    public function aRowThatSomebodyChangedIsRefused(string $column, int|string $value): void
+    {
+        $this->bring($this->worker(), InvocationState::Authorized);
+        self::assertSame(1, $this->db->open()->executeStatement("UPDATE kc_ai_agent_checkpoint SET {$column} = ?", [$value]));
+
+        $this->expectException(CorruptRecordException::class);
+        $this->worker()->load($column === 'tenant_key' ? 'globex' : 'acme', 'inv-1');
+    }
+
+    /** @return iterable<string, array{string, int|string}> */
+    public static function changedColumns(): iterable
+    {
+        yield 'the row of another tenant' => ['tenant_key', hash('sha256', 'globex')];
+        yield 'tenant' => ['tenant_id', 'globex'];
+        yield 'invocation' => ['invocation_id', 'inv-2'];
+        yield 'correlation' => ['correlation_id', 'question-8'];
+        yield 'key' => ['idempotency_key', 'pay-invoice-43-0001'];
+        yield 'key hash' => ['replay_key', hash('sha256', 'pay-invoice-43-0001')];
+        yield 'attempt' => ['attempt_id', 'attempt-2'];
+        yield 'person' => ['actor_id', 'eve'];
+        yield 'action' => ['target_action', 'invoice.refund'];
+        yield 'resource' => ['target_resource', 'invoice/43'];
+        yield 'tool' => ['target_tool', 'billing.refund_invoice'];
+        yield 'arguments' => ['arguments_digest', hash('sha256', '{"invoice":"43"}')];
+        yield 'expiry' => ['expires_at', 9_999_000_000];
+        yield 'hash' => ['binding_hash', hash('sha256', 'another proposal')];
+        yield 'state' => ['phase', 'finished'];
     }
 
     #[Test]
@@ -245,7 +313,6 @@ final class DatabaseCheckpointsTest extends StoreTestCase
         $connection = $this->db->open();
         $worker = new DatabaseCheckpoints(
             writer: $connection,
-            original: static fn(): InvocationCheckpoint => $held,
             limits: new InvocationLimits(),
             now: fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now),
         );

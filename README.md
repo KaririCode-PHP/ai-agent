@@ -54,7 +54,7 @@ that runs the whole sequence in one call is planned for 0.1.0 and does not exist
   5.0.0 as selected by the current Composer lock. The lock also selects
   Exception 3.0.1 transitively through Serializer. These are the candidate's
   existing dependencies, not evidence of Agent admission.
-- Optional: `kariricode/database` ^5.1.1 for the store, which runs on SQLite, PostgreSQL, MySQL and MariaDB. The rest of
+- Optional: `kariricode/database` ^5.2 for the store, which runs on SQLite, PostgreSQL, MySQL and MariaDB. The rest of
   the library needs no database.
 - Python 3.10+ for specification fixtures only; no production dependency is introduced.
 

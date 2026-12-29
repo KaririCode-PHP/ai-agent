@@ -78,9 +78,9 @@
         }
     },
     "suggest": {
-        "kariricode/database": "Keeps the invocations in SQLite, PostgreSQL, MySQL or MariaDB (^5.1.1)"
+        "kariricode/database": "Keeps the invocations in SQLite, PostgreSQL, MySQL or MariaDB (^5.2)"
     },
     "require-dev": {
-        "kariricode/database": "^5.1.1"
+        "kariricode/database": "^5.2"
     }
 }

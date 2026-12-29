@@ -21,14 +21,10 @@ abstract class StoreTestCase extends TestCase
     protected int $now = 100;
     protected TestDatabase $db;
 
-    /** @var array<string, InvocationCheckpoint> */
-    private array $originals = [];
-
     #[\Override]
     protected function setUp(): void
     {
         $this->db = TestDatabase::create();
-        $this->originals = ['acme/inv-1' => (new Proposal())->checkpoint()];
     }
 
     #[\Override]
@@ -42,7 +38,6 @@ abstract class StoreTestCase extends TestCase
     {
         return new DatabaseCheckpoints(
             writer: $this->db->open(),
-            original: fn(string $tenant, string $invocation): ?InvocationCheckpoint => $this->originals["{$tenant}/{$invocation}"] ?? null,
             limits: new InvocationLimits(effectSeconds: 20, leaseSeconds: 30),
             now: fn(): DateTimeImmutable => new DateTimeImmutable('@' . $this->now),
         );
@@ -52,7 +47,6 @@ abstract class StoreTestCase extends TestCase
     final protected function bring(DatabaseCheckpoints $worker, InvocationState $state, Proposal $proposal = new Proposal()): InvocationCheckpoint
     {
         $held = $proposal->checkpoint();
-        $this->originals["{$proposal->tenant}/{$proposal->invocation}"] = $held;
         self::assertSame(PersistenceOutcome::Inserted, $worker->register($held));
         foreach (self::steps($state) as $fact) {
             $held = $fact === InvocationObservation::DispatchClaimed
