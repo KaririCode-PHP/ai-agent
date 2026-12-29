@@ -48,12 +48,13 @@ and each of its writes renews the lease.
 | --- | --- | --- | --- |
 | `proposed` | `authorized` | The holder | The policy allows it |
 | `proposed`, `authorized` | `denied` | The holder | The policy refuses it |
-| `proposed`, `authorized` | `cancelled_local` | The holder | The identity, the target, the arguments or the time do not fit any more |
+| `proposed`, `authorized` | `cancelled_local` | The holder | The person, the tenant or the time does not fit any more, or a check failed |
 | `proposed`, `authorized` | `cancelled_local` | Another worker, after the lease | It was never claimed, and with this change it cannot be claimed |
 | `authorized` | `running` | The holder | It claims the dispatch. Only one claim can succeed |
-| `running` | `succeeded`, `failed`, `cancelled_remote` | The holder | The effect returned and says so |
+| `running` | `succeeded` | The holder | The effect says that it happened, also after its deadline |
+| `running` | `failed`, `cancelled_remote` | The holder | The effect says so before its deadline |
 | `running` | `cancelled_local` | The holder | It claimed the dispatch and then did not call the effect |
-| `running` | `unknown` | The holder | The effect threw, came back after its deadline, or does not know |
+| `running` | `unknown` | The holder | See [After the effect](#after-the-effect) |
 | `running` | `unknown` | Another worker, after the lease | It can know nothing else |
 | `unknown` | `unknown` | Another worker, after the lease | It takes its turn to ask for evidence |
 | `unknown` | `succeeded`, `failed` | Whoever brings evidence | See [Evidence](#evidence) |
@@ -62,21 +63,39 @@ Every other change is refused. A holder that lost its invocation can write nothi
 
 ## Before the effect
 
-1. The request is stored under its key: `proposed`.
-2. The policy is asked: `authorized` or `denied`.
-3. The identity, the tenant, the target, the digest of the arguments and the expiry are compared with the live context.
-   The policy is asked again, because a permission can be withdrawn. Then the comparison is repeated, because the
-   policy takes time.
+`InvocationExecutor::execute()` does all of it in one call.
+
+1. The request is stored under its key: `proposed`. Without an authenticated person of a tenant nothing is stored.
+2. The person, the tenant and the expiry are compared with the live context, and the policy is asked. Then the
+   comparison is repeated, because the policy takes time: `authorized` or `denied`.
+3. All of step 2 is done again, because a permission can be withdrawn while the store writes.
 4. The dispatch is claimed: `running`. The claim gives the effect a deadline.
-5. The expiry and the deadline are compared with the clock once more, because the claim takes time.
+5. The person, the tenant, the expiry and the deadline are compared once more, because the claim takes time too.
 6. The effect runs, with the arguments that were approved and with the deadline. No transaction is open.
 7. The end is recorded.
 
-A refusal in steps 3 to 5 ends the invocation in the same call: `denied` when the policy refuses, `cancelled_local` in
-every other case. A clock that goes back later cannot revive it.
+A refusal in steps 2 to 5 ends the invocation in the same call: `denied` when the policy refuses, `cancelled_local` in
+every other case. A clock that goes back later cannot revive it. A policy, a clock or a store that fails refuses too.
+When the store cannot record the refusal, recovery ends the invocation.
 
 The person and the tenant come from the authenticated context alone: the subject of the identity and its claim
 `tenant_id`. Nothing that a model wrote can change them.
+
+The arguments are copied when the proposal is made. The digest is that of the copy, the policy judges the copy, and the
+effect receives it, so nobody can change them on the way.
+
+## After the effect
+
+| The effect | The invocation |
+| --- | --- |
+| Says that it happened | `succeeded`, also after the deadline: a success is never lost |
+| Says before the deadline that it did not happen and cannot happen any more | `failed` |
+| Says before the deadline that the provider cancelled it | `cancelled_remote` |
+| Says one of the last two after the deadline | `unknown`, because such an answer is most often a timeout that was taken for a failure |
+| Does not know, throws an exception or returns something else | `unknown` |
+
+The caller learns what the effect said, also when the store does not hold it: another worker took the invocation over,
+or the database failed. The answer says so. What happened then comes back as evidence.
 
 ## After a crash
 

@@ -42,6 +42,12 @@ is one write that names the revision and the fence that the writer saw, so of tw
 The change to `running` is the claim of the dispatch. It is the last write before the effect, and only its winner may
 run the effect. There is no separate intent.
 
+### What runs
+
+What runs is what was approved. The library copies the arguments, computes their digest itself, and hands the copy to
+the policy and to the effect. A digest that the application passes beside the arguments could be that of other arguments.
+A policy that sees the digest alone could not judge an amount.
+
 ### Who may say what
 
 | State | The worker that holds the invocation | Another worker, after the lease ended |
@@ -57,7 +63,10 @@ Recovery takes over what a dead worker left and never runs the effect.
 ### Time
 
 A claim gives the effect a deadline, and the lease is longer than that. A lease that is not longer than the effect is
-refused. The number of times that recovery asks for evidence has a limit too. After it the invocation stays `unknown`
+refused. After the deadline only a success counts: it is a fact, whenever it comes. "It did not happen" is then most
+often a timeout that was taken for a failure, so the invocation becomes `unknown`.
+
+The number of times that recovery asks for evidence has a limit too. After it the invocation stays `unknown`
 and waits for a person.
 
 A refusal just before the effect ends the invocation in the same call. A clock that goes back cannot revive it.
@@ -115,8 +124,8 @@ DELETE FROM kc_ai_agent_checkpoint WHERE ended_at < ?;
 - A lease cannot stop an effect that is running. If an effect ignores its deadline, and the provider says "it did not
   happen" too early, the invocation ends as `failed` although the effect happened.
 - An invocation costs four writes, each committed by itself. A plain read does not need them.
-- A late result is lost for the record and comes back only as evidence, so an application whose provider cannot be asked
-  has to settle `unknown` by hand.
+- A result that comes after another worker took over is lost for the record. It comes back only as evidence, so an
+  application whose provider cannot be asked has to settle `unknown` by hand.
 - Rows hold the id of a person. They need a period of retention, which only the application knows.
 
 ## Alternatives Considered

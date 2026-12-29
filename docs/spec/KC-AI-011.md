@@ -16,8 +16,8 @@ another library. Three requirements of this specification are not part of 0.1.0,
 - **KC-AI-011-R01** The implementation MUST accept only the changes of state that
   [Life of an invocation](../architecture/INVOCATION_LIFECYCLE.md) lists, from the worker that it names. A final state
   MUST NOT change. The time of an effect and the number of reconciliations MUST have a limit.
-- **KC-AI-011-R02** A proposal MUST NOT reach its effect by itself. The effect MUST receive the very arguments whose
-  digest was approved.
+- **KC-AI-011-R02** A proposal MUST NOT reach its effect by itself: only `InvocationExecutor::execute()` runs one. It
+  MUST compute the digest from the arguments, and the effect MUST receive those same arguments.
 - **KC-AI-011-R03** The implementation MUST store each change before the step that depends on it. A process with nothing
   in memory MUST be able to continue the record, also after the authorization expired.
 - **KC-AI-011-R04** The implementation MUST require an approval for the effects that a policy names. *Not in 0.1.0: the
@@ -25,8 +25,9 @@ another library. Three requirements of this specification are not part of 0.1.0,
 - **KC-AI-011-R05** An invocation whose outcome is uncertain MUST stay `unknown` until evidence ends it. Recovery MUST
   NOT run the effect. Evidence that contradicts what is stored MUST be kept.
 - **KC-AI-011-R06** The implementation MUST bind the authenticated person, the tenant, the action, the resource, the
-  tool, the digest of the arguments and the expiry to the authorization. It MUST compare them with the live context and
-  ask the policy again immediately before the effect. A failure of the policy, the clock or the store MUST refuse.
+  tool, the digest of the arguments and the expiry to the authorization. `InvocationExecutor::execute()` MUST compare
+  them with the live context and ask the policy again immediately before the effect. A failure of the policy, the clock
+  or the store before the effect MUST refuse it.
 - **KC-AI-011-R07** The implementation MUST store the idempotency key with its request before the effect. It MUST refuse
   the key for another request, and answer the same request with the state of the invocation that holds it. A worker that
   did not claim a dispatch MUST NOT be able to say how it ended, only that nobody knows.
@@ -44,10 +45,12 @@ another library. Three requirements of this specification are not part of 0.1.0,
 | Invocation id, correlation id, attempt id, person, tenant, action, tool | 1 to 128 characters |
 | Resource | 1 to 512 characters |
 | Idempotency key | 16 to 255 of the characters `A-Z a-z 0-9 . _ ~ -`, the form that `kariricode/mcp` asks for too |
+| Arguments | What JSON holds without a change, up to 512 levels: objects, lists, text, `true`, `false`, `null`, and numbers that a double holds exactly |
 | Reference: evidence, or an id that the effect returned | 1 to 255 characters |
 
-A text is valid UTF-8 without control characters: one database cuts a text at a NUL, and another one keeps it whole. A
-value of another form MUST be refused before anything is stored.
+A text is valid UTF-8, and outside the arguments it has no control characters: one database cuts a text at a NUL, and
+another one keeps it whole. A value of another form MUST be refused before anything is stored. Only a reference that the
+effect returned in another form is left out instead, because the effect has already happened.
 
 ## What can go wrong
 
