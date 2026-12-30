@@ -3,24 +3,34 @@
 [![CI](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.4-777BB4)](composer.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Status](https://img.shields.io/badge/status-internal%20development-orange)](#limits)
-[![ARFA](https://img.shields.io/badge/ARFA-1.3%20target-blue)](#conformance)
-[![ASVS](https://img.shields.io/badge/ASVS-5.0%20target-blue)](SECURITY.md)
-[![Spec](https://img.shields.io/badge/Spec-4.10.1%20target-blue)](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e)
+[![Spec](https://img.shields.io/badge/Spec-4.12.0-blue)](https://github.com/KaririCode-PHP/specification/releases/tag/v4.12.0)
 
-Bounded agent orchestration, authorization binding, durable checkpoints and reconciliation of uncertain external effects.
+Runs what a language model proposed: at most once, after your policy allowed it, and with a record that survives a crash.
 
-**Unreleased v0.3.0 design and internal development candidate.** The namespace presently contains internal PHP lifecycle and immutable checkpoint-preparation types; there is no supported public Agent API, packaged runtime or admitted Composer release.
+A model reads a letter and proposes to pay invoice 42. Paying is not like answering: it moves money, and you cannot take
+it back. May this person have it paid? What if they press the button twice? And what if the process dies after the bank
+took the order and before your application wrote it down?
+
+With this library the payment is a closure that you hand over in one call. The call stores the request under a key, asks
+your policy, and asks it again just before the payment. Then it runs your closure with exactly the arguments that were
+approved. The same request never runs it a second time. When nobody can know whether the payment happened, the library
+says so, and asks the bank later instead of paying again.
+
+It works in any PHP 8.4 application, without a framework, and keeps one row for each payment in a SQL database. It calls
+no model: where the proposal comes from is your choice.
 
 ## Contents
 
+- [Status](#status)
 - [Overview](#overview)
+- [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Usage](#usage)
 - [Limits](#limits)
 - [Architecture](#architecture)
 - [Ecosystem](#ecosystem)
+- [Errors](#errors)
 - [Conformance](#conformance)
 - [Compatibility](#compatibility)
 - [Development](#development)
@@ -30,210 +40,431 @@ Bounded agent orchestration, authorization binding, durable checkpoints and reco
 - [Changelog](#changelog)
 - [License](#license)
 
+## Status
+
+0.1.0 is the first version. Everything on this page works in it, and every public type is experimental: a later 0.x
+version may change it. [KC-AI-011](docs/spec/KC-AI-011.md) says what the library has to do, and which three requirements
+are not a part of 0.1.0.
+
 ## Overview
 
-The approved design targets the following capabilities; this is not an implemented feature list:
+The library calls the payment an *effect*. An *invocation* is one proposal, one attempt and one row in the database. One
+call does this:
 
-- Explicit invocation lifecycle with absorbing terminal states and a nonterminal unknown state.
-- Separation of model proposals, authorized decisions and executed effects.
-- Persistent idempotency keys, canonical request digests, revisions and cooperative fencing.
-- Independent reconciliation evidence; no blind retries or inferred cancellation.
+1. **Store.** The request gets a row under its key. A request that came before gets its state, and nothing runs.
+2. **Decide.** The person, the tenant and the expiry are compared with the context, and your policy is asked. The
+   approval is stored.
+3. **Claim.** One worker gets the right to run the effect, and a deadline. Then all of step 2 is done again.
+4. **Run.** Your closure gets the arguments that were approved. No transaction is open meanwhile.
+5. **Record.** The row says how it ended: it happened, it did not happen, or nobody knows.
 
-The current candidate contains internal lifecycle classification, immutable
-request/checkpoint value types and the AI-004 pre-dispatch authorization
-recheck. The recheck is not an integrated tool executor. Separate development fixtures demonstrate
-durable state and cooperative local outbox/inbox behavior on disposable
-databases. The fixtures are not production services, and the internal
-types are not a supported application-facing execution API. See
-[A1 binding and checkpoint](docs/quality/A1-BINDING-CHECKPOINT.md),
-[A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and
-[A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
+A process can die at each of these points. A second call, which your scheduler makes, ends what it left. What no
+worker had claimed ends as cancelled. About the rest it asks the provider, and it never runs an effect.
+
+| You want to | Use | See |
+|---|---|---|
+| run what a model proposed, once | the executor, with a closure of yours | [Usage](#usage) |
+| decide who may have it, and with which arguments | a policy of yours | [Usage](#usage) |
+| tell a person what happened, also when nobody knows | the state in the answer | [Read the answer](#read-the-answer) |
+| pay once when somebody clicks twice | the key | [Choose the key](#choose-the-key) |
+| end what a dead process left | recovery, with an authority that asks the provider | [After a crash](#after-a-crash) |
+| see the failures that the library caught | a listener | [Notice failures](#notice-failures) |
+
+**What stays in your application.** The library decides when an effect may start, and remembers how it ended. It signs
+nobody in and has no permissions: the policy is yours. You choose the key, you call the provider, and you find out what
+happened when the outcome is unknown. A loop over several steps is yours too. To get a typed answer from a model, take
+[`kariricode/ai-platform`](https://github.com/KaririCode-PHP/ai-platform). To offer tools over the Model Context
+Protocol, take [`kariricode/mcp`](https://github.com/KaririCode-PHP/mcp).
+
+## Features
+
+- **Run an effect at most once.** One call stores the request, decides, claims and runs. Of several workers with the
+  same request one runs the effect, and the others get its state (`InvocationExecutor`, `EffectOutcome`;
+  [Usage](#usage)).
+- **Approve exactly what runs.** The person, the tenant, the action, the resource, the tool, the arguments and an expiry
+  belong together. Your policy judges the arguments that the effect gets, and another argument is another request
+  (`InvocationProposal`, `InvocationIdentity`, `InvocationTarget`, `AuthorizationPolicy`, `AuthorizationBinding`;
+  [Usage](#usage)).
+- **Know what happened, and know when nobody does.** The answer has the state, the reason, what the effect returned, and
+  whether the store holds it. A timeout is unknown and not a failure (`ExecutionResult`, `ExecutionReason`,
+  `InvocationState`; [Read the answer](#read-the-answer)).
+- **Recover after a crash.** Several workers can do it at the same time. The wait between two questions to the provider
+  grows, and after the last one a person decides. A receipt proves one payment and no other (`ReconciliationAuthority`,
+  `ReconciliationRecord`, `InvocationLimits`; [After a crash](#after-a-crash)).
+- **Keep one row for each invocation.** In SQLite, PostgreSQL, MySQL or MariaDB. It says who asked for what, and when
+  each state was reached. It never holds the arguments, the result or the text of a failure (`CheckpointStore`,
+  `DatabaseCheckpoints`; [what the store keeps](docs/adr/ADR-002-one-attempt-per-invocation.md#what-the-store-keeps)).
+- **Notice each failure that was caught.** A listener gets an event without any private text (`InvocationDisrupted`,
+  `Disruption`; [Notice failures](#notice-failures)).
+- **Mistakes with a code.** What somebody has to correct is an exception with a fixed text (`AgentCode`,
+  `InvalidLimitException`, `OpenTransactionException`, `CorruptRecordException`; [Errors](#errors)).
 
 ## Requirements
 
-- PHP ^8.4 and Composer for the candidate's internal development types,
-  locked dependencies and documentation checks.
-- [KaririCode Specification 4.10.1](https://github.com/KaririCode-PHP/specification/tree/365d2b1a5f37f0fce8b7a4ce09591a8107ae6b1e), ARFA 1.3 and OWASP ASVS 5.0 as prospective admission standards.
-- [KaririCode Contract](https://github.com/KaririCode-PHP/contract) 2.17.2
-  and [KaririCode Serializer](https://github.com/KaririCode-PHP/serializer/releases/tag/v5.0.0)
-  5.0.0 as selected by the current Composer lock. The lock also selects
-  Exception 3.0.1 transitively through Serializer. These are the candidate's
-  existing dependencies, not evidence of Agent admission.
-- Python 3.10+ for specification fixtures only; no production dependency is introduced.
+| Requirement | Needed for |
+|---|---|
+| PHP ^8.4 with the extensions dom, libxml and mbstring | everything (`kariricode/serializer` asks for the three) |
+| `kariricode/contract` ^2.17.2 or ^3.0, `kariricode/exception` ^3.0.1, `kariricode/serializer` ^5.0 | everything (Composer installs them) |
+| `kariricode/database` ^5.2, and SQLite, PostgreSQL, MySQL or MariaDB with its PDO driver | the store of the invocations |
 
 ## Installation
 
-There is no admitted release or supported Packagist install command. To
-inspect the internal development candidate preserved in
-[PR #7](https://github.com/KaririCode-PHP/ai-agent/pull/7), clone its working
-branch and install its committed Composer lock:
-
 ```bash
-git clone --branch work/ai-integration https://github.com/KaririCode-PHP/ai-agent.git
-cd ai-agent
-composer install --no-interaction --no-plugins --no-scripts
+composer config repositories.kariricode-ai-agent vcs https://github.com/KaririCode-PHP/ai-agent
+composer require kariricode/ai-agent
+composer require kariricode/database   # keeps the invocations
 ```
 
-This installs the selected dependencies and development namespace only.
-All existing lifecycle and checkpoint types are marked `@internal`. Do not
-use the branch as a stable application dependency.
+The first line is needed for as long as the package is not listed on Packagist. Then create the two tables of
+[`resources/database/agent.sql`](resources/database/agent.sql), for example in a migration. One file serves all four
+databases.
 
 ## Usage
 
-### Local development preview (internal value only)
-
-There is no supported public Agent API yet. The following deterministic
-developer preview runs an existing immutable revision value from this
-candidate. It neither performs an invocation nor creates an agent,
-authorization, persisted checkpoint, tool call or external effect.
-
-After the locked Composer install, save this complete example as
-`quickstart.php` in the candidate repository root and run
-`php -d zend.assertions=1 quickstart.php`.
+This example pays invoice 42. The bank is a stand-in and the database is in memory, so it runs without a model, a key or
+a network. Save it as `pay.php` and run `php pay.php`.
 
 ```php
 <?php
 
-declare(strict_types=1);
+use Composer\InstalledVersions;
+use KaririCode\AI\Agent\Contract\AuthorizationPolicy;
+use KaririCode\AI\Agent\Contract\ReconciliationAuthority;
+use KaririCode\AI\Agent\Core\InvocationExecutor;
+use KaririCode\AI\Agent\Enum\ExecutionReason;
+use KaririCode\AI\Agent\Enum\InvocationState;
+use KaririCode\AI\Agent\Integration\Database\DatabaseCheckpoints;
+use KaririCode\AI\Agent\ValueObject\AuthorizationBinding;
+use KaririCode\AI\Agent\ValueObject\EffectOutcome;
+use KaririCode\AI\Agent\ValueObject\InvocationIdentity;
+use KaririCode\AI\Agent\ValueObject\InvocationLimits;
+use KaririCode\AI\Agent\ValueObject\InvocationProposal;
+use KaririCode\AI\Agent\ValueObject\InvocationTarget;
+use KaririCode\AI\Agent\ValueObject\ReconciliationRecord;
+use KaririCode\Contract\Context\ContextStorage;
+use KaririCode\Contract\Security\Identity;
+use KaririCode\Database\Core\Connection\ConnectionFactory;
+use KaririCode\Database\ValueObject\ConnectionParams;
 
-require_once 'vendor/autoload.php';
+if (!class_exists(InvocationExecutor::class)) {
+    require_once __DIR__ . '/vendor/autoload.php';
+}
 
-use KaririCode\AI\Agent\Invocation\InvocationRevision;
+// What your application has already: a bank, the person who signed in, and the context of the request.
+$bank = new class {
+    public array $receipts = [];
+    public function pay(string $invoice, string $key): string { return $this->receipts[$key] = "receipt-{$invoice}"; }
+};
+$ana = new class implements Identity {
+    public string $subject = 'ana';
+    public array $roles = ['accountant'], $scopes = [], $claims = ['tenant_id' => 'acme'];
+    public function hasRole(string $role): bool { return in_array($role, $this->roles, true); }
+    public function hasScope(string $scope): bool { return false; }
+    public function hasAnyRole(string ...$roles): bool { return false; }
+    public function hasAllScopes(string ...$scopes): bool { return false; }
+    public function claim(string $key, mixed $default = null): mixed { return $this->claims[$key] ?? $default; }
+    public function isAnonymous(): bool { return false; }
+};
+$context = new class implements ContextStorage {
+    private array $values = [];
+    public function store(string $type, object $value): void { $this->values[$type] = $value; }
+    public function find(string $type): ?object { return $this->values[$type] ?? null; }
+    public function clear(): void { $this->values = []; }
+};
+$context->store(Identity::class, $ana);
 
-$initial = InvocationRevision::initial();
-assert($initial->value === 0);
+// What you write. First: who may have it?
+$policy = new class implements AuthorizationPolicy {
+    public function allows(Identity $person, InvocationProposal $proposal): bool
+    {
+        return $person->hasRole('accountant') && $proposal->target->action === 'invoice.pay';
+    }
+};
+// Did it happen? Recovery asks this after a crash.
+$authority = new class($bank) implements ReconciliationAuthority {
+    public function __construct(private object $bank) {}
+    public function lookup(InvocationIdentity $identity, AuthorizationBinding $binding): ?ReconciliationRecord
+    {
+        $receipt = $this->bank->receipts[$identity->idempotencyKey] ?? null;
 
-$next = $initial->next();
-assert($next instanceof InvocationRevision);
-assert($next->value === 1);
-assert($initial->value === 0);
+        return $receipt === null ? null : ReconciliationRecord::happened($receipt);
+    }
+};
+// The payment itself. Give the bank a timeout that ends before the deadline.
+$key = 'invoice-42-42-42-42';
+$pay = static function (array $arguments, DateTimeImmutable $deadline) use ($bank, $key): EffectOutcome {
+    $receipt = $bank->pay($arguments['invoice'], $key);
 
-echo $initial->value, ' -> ', $next->value, PHP_EOL;
+    return EffectOutcome::succeeded("Invoice {$arguments['invoice']} is paid.", $receipt);
+};
+
+$db = (new ConnectionFactory())->createConnection(new ConnectionParams(driver: 'pdo_sqlite'));
+$tables = InstalledVersions::getInstallPath('kariricode/ai-agent') . '/resources/database/agent.sql';
+$db->executeStatement((string) file_get_contents($tables));
+$now = static fn () => new DateTimeImmutable();
+$store = new DatabaseCheckpoints(writer: $db, limits: new InvocationLimits(), now: $now);
+$executor = new InvocationExecutor(store: $store, policy: $policy, authority: $authority, now: $now);
+
+// The model proposed the target and the arguments. The key and the ids are yours.
+$proposal = InvocationProposal::from(
+    identity: InvocationIdentity::from(
+        invocationId: 'inv-1',
+        correlationId: 'question-7',
+        idempotencyKey: $key,
+        attemptId: 'attempt-1',
+    ),
+    target: InvocationTarget::from(action: 'invoice.pay', resource: 'invoice/42', tool: 'billing.pay_invoice'),
+    arguments: ['invoice' => '42'],
+    expiresAt: new DateTimeImmutable('+5 minutes'),
+);
+
+$answer = $executor->execute($context, $proposal, $pay);
+assert($answer->reason === ExecutionReason::EffectRan && $answer->state === InvocationState::Succeeded);
+echo $answer->result, "\n";
+
+// The person presses the button again.
+$again = $executor->execute($context, $proposal, $pay);
+assert($again->reason === ExecutionReason::Repeated && $again->state === InvocationState::Succeeded);
+echo $again->reason->name, ': ', $again->reference, "\n";
 ```
 
-Expected output: `0 -> 1`. The initial value remains unchanged. This is
-a local preview of an internal type, not a supported integration example
-or a persisted state revision.
+It prints:
 
-### Contract fixtures
-
-Validate the [invocation](schemas/invocation.json) and [reconciliation](schemas/reconciliation.json) contract fixtures. A timeout after dispatch enters unknown; a confirmed-absent or confirmed-succeeded reconciliation requires independent evidence. The schema oracle checks record shape and digest linkage, not external effects. The development-only Database proof additionally exercises tenant-scoped key uniqueness and compare-and-swap on disposable databases and a synthetic cooperative outbox/inbox transaction; see [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md) and [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md).
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r tests/requirements.txt
-python3 tests/validate_schemas.py
+```text
+Invoice 42 is paid.
+Repeated: receipt-42
 ```
 
-These commands exercise synthetic development fixtures without a provider account
-or production credentials.
+Take the role away from `ana`, and the reason is `PolicyRefused`. Let `$pay` throw an exception after the payment, and
+the state is `Unknown`: the bank has the money, and your application cannot know it.
+
+The `from()` methods return `null` for a value of another form, for example for a key with fewer than 16 characters. A
+model can write such a value, so check for it. [One table](docs/spec/KC-AI-011.md#form-of-the-values) has all the forms.
+
+### Read the answer
+
+| `reason` | `state` | What it means |
+|---|---|---|
+| `EffectRan` | `Succeeded`, `Failed`, `CancelledRemote` or `Unknown` | This call ran the effect, and the state says how it ended |
+| `Repeated` | That of the invocation that has the key | The same request came before, and nothing ran now |
+| `PolicyRefused` | `Denied` | Your policy said no |
+| `ContextChanged`, `Expired`, `Unavailable`, `TakenOver` | `CancelledLocal` | Something else prevented the effect: another person or tenant is in the context, the time was over, a check failed, or another worker ended it |
+| `Conflict` | `null` | Another request has the key or one of the ids |
+| `Unauthenticated` | `null` | The context has no person of a tenant |
+
+`Unavailable` has no state either when the store did not confirm the request.
+
+What to tell the person depends on the state:
+
+- `Succeeded`: it happened.
+- `Failed`, `Denied`, `CancelledLocal` or `CancelledRemote`: it did not happen, and it cannot happen any more.
+- Another state, or none: this call cannot say it. Tell them so, and that they should not do it again in another way.
+  The same request under the same key can ask later, and gets the state of then.
+
+`stored` is `false` when the store does not hold that state, because another worker took over or the database failed.
+The state is still what this call knows, and recovery has to find it out again.
+
+### Choose the key
+
+The key stands for one thing that may happen once, such as the payment of invoice 42. Your application makes it from
+that thing. A model does not choose it, and a second click is no reason for another one.
+
+A request uses its key up, also when it is denied or cancelled. To try again, take a new key, for example with the
+number of the try at its end. Do that only after a state that says that the effect did not happen.
+
+When several persons may ask for the same thing, ask your policy before the call too. Otherwise a person who may not
+have it uses the key up, and the next one gets `Conflict`.
+
+### After a crash
+
+Let a scheduler call this, for example once a minute:
+
+```php
+// illustrative: goes on from the example above
+$executor->recover(100);   // takes up to 100 invocations whose worker did not come back in time
+```
+
+It ends what no worker had claimed. About the rest it asks your authority:
+
+| Your authority returns | The invocation |
+|---|---|
+| `ReconciliationRecord::happened()`, with a receipt | `succeeded` |
+| `ReconciliationRecord::didNotHappen()`, with what proves it | `failed`. Say this only when it cannot happen any more |
+| `null`: a timeout, or nothing found yet | `unknown`, and it is asked again later |
+
+With the default limits it asks 14 times in about three and a half days. After that the invocation waits for a person,
+and [one statement](docs/architecture/INVOCATION_LIFECYCLE.md#recovery) finds it.
+
+### Notice failures
+
+When your policy, your closure, your authority or the database fails, the library goes on with what is safe. A listener
+hears about each of these failures:
+
+```php
+// illustrative: goes on from the example above, with the event dispatcher of your application
+$executor = new InvocationExecutor(
+    store: $store,
+    policy: $policy,
+    authority: $authority,
+    now: $now,
+    listener: $dispatcher->dispatch(...),   // gets an InvocationDisrupted
+);
+```
+
+The event has the ids, the tenant, the reason and the class of the exception, and never its text. The exception itself
+is in `$answer->failure`, for the log of your application alone: it can hold a statement of the database or data of the
+provider. The library never stores it. Recovery returns no such answer, so let your authority log its own failures.
 
 ## Limits
 
-- Internal types classify and prepare immutable changes; no integrated model
-  orchestration, agent executor, queue worker, approval service, production
-  effect handler, persistence adapter, verifier or tool executor is released.
-- The A1/A2 database tests are development proofs on disposable data, not a
-  production durable store or a guarantee about an external provider or broker.
-- A state query, revision value, or proposed checkpoint is not execution
-  authority or evidence of a committed effect.
-- Runtime authorization and independent reconciliation admission remain
-  pending. The component has no admitted ARFA or ASVS level.
+The library does not:
+
+- call a model, choose a tool, plan steps or loop over answers;
+- ask a second person for an approval, watch a budget, or exchange messages with other systems. These are the
+  requirements R04, R08 and R09 of [KC-AI-011](docs/spec/KC-AI-011.md);
+- keep the arguments or the result of an effect. Whoever asks again gets the state and the reference. To give the
+  earlier answer again, store it yourself, inside the effect;
+- delete anything. [Two statements](docs/adr/ADR-002-one-attempt-per-invocation.md#how-long-and-how-to-delete) do that
+  when a request cannot come again.
+
+Know these as well:
+
+- It is at most once, not exactly once. When the provider cannot be asked, an unknown outcome waits for a person.
+- An effect that takes longer than its deadline cannot be stopped.
+- At most once holds as long as the database keeps what it confirmed. The last rows can be missing after a crash with
+  `synchronous_commit=off` in PostgreSQL or `innodb_flush_log_at_trx_commit` other than 1 in MySQL and MariaDB, after a
+  failover to a replica that was behind, and after a restored backup. The same request then runs again.
+- An invocation costs four writes, each committed by itself. A plain read does not need them: ask your policy with the
+  person of the context, and read.
+- The store needs a connection to the primary server, with autocommit on and without an open transaction. So your own
+  rows and the invocation never commit together. When the effect is only a row in your own database,
+  [`kariricode/idempotency`](https://github.com/KaririCode-PHP/idempotency) is the better choice.
+- A connection that the server has closed does not come back. `execute()` then answers `Unavailable` each time, and
+  `recover()` throws what the database said. Build the connection, the store and the executor again.
+- The clocks of all workers have to agree. With the default limits, one that is more than 30 seconds ahead can take over
+  an effect that still runs. It does not run it again, but the outcome is unknown then.
+- The tenant is the claim `tenant_id` of the person. You cannot choose another name.
+- An effect can return an id that is already the evidence of another invocation. Both are stored, because an effect that
+  happened is never lost. [One statement](SECURITY.md#one-receipt-for-two-invocations) finds such a pair.
 
 ## Architecture
 
-Planned runtime boundary: model proposal → trusted authorization and budget reservation → durable invocation → tool execution → terminal state or reconciliation. Depend on approved ports rather than concrete providers.
+```text
+your application
+  └─ InvocationExecutor              stores, decides, claims, runs and records
+       ├─ AuthorizationPolicy        yours: may this person have it?
+       ├─ a closure                  yours: calls the provider
+       ├─ ReconciliationAuthority    yours: asks the provider whether it happened
+       ├─ a listener                 yours: hears about failures
+       └─ DatabaseCheckpoints        one row for each invocation, in SQL
+```
 
-Existing ecosystem contracts are reused before new abstractions are proposed.
-Expected validation and authorization failures are domain Results; exceptional
-failures follow the official Contract exception families. No model-generated
-content grants permission, and no configuration secret has a default.
+No transaction is open while your policy decides, while the effect runs and while the authority asks.
+
+| Folder | What is there |
+|---|---|
+| `src/Contract` | The interfaces of the policy, the authority and the store |
+| `src/Core`, `src/ValueObject`, `src/Enum`, `src/Event` | The executor, the values, the states and the event. They know no SQL |
+| `src/Integration/Database` | The store. It is loaded only when you use it |
+| `src/Exception` | The mistakes and their codes |
+| `resources/database` | The tables |
 
 ## Ecosystem
 
-- [KaririCode AI Platform](https://github.com/KaririCode-PHP/ai-platform)
-- [KaririCode MCP](https://github.com/KaririCode-PHP/mcp)
-- [KaririCode AI Knowledge](https://github.com/KaririCode-PHP/ai-knowledge)
-- [KaririCode Framework](https://github.com/KaririCode-PHP/framework)
-- [KaririCode DevKit](https://github.com/KaririCode-PHP/devkit)
+- [kariricode/database](https://github.com/KaririCode-PHP/database) opens the connection of the store.
+- [kariricode/authorization](https://github.com/KaririCode-PHP/authorization) can decide inside your policy.
+- [kariricode/ai-platform](https://github.com/KaririCode-PHP/ai-platform) gets a typed answer from a model, with a limit
+  on the cost.
+- [kariricode/mcp](https://github.com/KaririCode-PHP/mcp) offers tools of your application over the Model Context
+  Protocol.
+- [kariricode/ai-knowledge](https://github.com/KaririCode-PHP/ai-knowledge) finds passages of your documents that this
+  person may read.
 
-The four AI components are optional. Framework and Contract do not take
-mandatory dependencies on them.
+None of the four AI libraries needs another one.
+[The portfolio](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md) says which of
+them does what.
+
+## Errors
+
+What prevents an effect is an answer. An exception means that somebody has to correct something first:
+
+| Code | Exception | Family | When |
+|---|---|---|---|
+| `AIA_5800` | `InvalidLimitException` | Configuration | A limit is out of its range, or the lease is not longer than the effect |
+| `AIA_5801` | `OpenTransactionException` | Configuration | The connection of the store is inside a transaction of your application, or its autocommit is off |
+| `AIA_5802` | `CorruptRecordException` | Runtime | A row of an invocation was changed by hand or is damaged. A person has to look at it |
+
+`Configuration` is for you: the code or the set-up is wrong. With `Runtime` the data is not what it was. The families
+are those of [kariricode/exception](https://github.com/KaririCode-PHP/exception), and `AgentCode` holds the codes.
+
+When `execute()` throws one of them, nothing ran. `recover()` also throws what the database threw, because "nothing is
+left" would be a false answer.
 
 ## Conformance
 
-| Standard | Status |
-| --- | --- |
-| Specification 4.10.1 | Normative target; package verification declaration stays at 4.9.0 pending full admission evidence |
-| ARFA 1.3 | No level declared |
-| ASVS 5.0 | No level declared |
-| Draft fixture checks | See [local verification](docs/quality/DRAFT-VALIDATION.md) |
-| Runtime quality, security and performance | Development only; full admission NOT_RUN |
+| Standard | |
+|---|---|
+| [KaririCode Specification](https://github.com/KaririCode-PHP/specification) | 4.12.0. The [quality record](docs/quality/QD-V4120-COMPLIANCE.md) has the measured value of each gate |
+| ARFA 1.3 | Level 1. [KC-AI-011](docs/spec/KC-AI-011.md#arfa-13) says where each principle is |
+| OWASP ASVS 5.0 | Level 2. [SECURITY.md](SECURITY.md#asvs-50) has a place for each requirement of levels 1 and 2: its tests, or the reason why it is yours or does not apply |
 
-See the [admission plan](docs/quality/ADMISSION.md). The candidate CI pins
-signed DevKit 1.14.0, which carries Specification 4.10.1; the newer signed
-[Specification 4.10.3](https://github.com/KaririCode-PHP/specification/releases/tag/v4.10.3)
-is available for the forthcoming runtime review. The declared 4.9.0
-verification status has not been promoted. Documentation, schema validation
-and internal fixture proofs are not runtime certification.
+The requirements of the library itself are in [KC-AI-011](docs/spec/KC-AI-011.md), and
+[tests/traceability.csv](tests/traceability.csv) names the tests behind each of them.
 
 ## Compatibility
 
-Draft schemas and internal PHP types may change before the first approved
-release. No public PHP API, wire-format compatibility promise or release
-tag exists. Future compatibility
-is governed by Semantic Versioning and Specification §32.
+Releases follow [Semantic Versioning](https://semver.org/). Before 1.0 a minor release may change the API, and the
+changelog says how to upgrade. `composer require` writes `^0.1.0`, which takes no other minor release by itself.
+
+| Tier | What | Promise |
+|---|---|---|
+| `@experimental` | Every type that this page names, and the tables in `resources/database/` | A minor release may change them |
+| `@internal` | The other types, and the members with that mark | None. Do not use them |
+
+The numbers of the error codes keep their meaning. The texts of exceptions and the speed are no part of the promise.
+[ADR-003](docs/adr/ADR-003-no-stable-type-yet.md) says why no type is stable yet, and what has to be settled first.
+
+PHP 8.4 and 8.5 are tested, with SQLite 3, PostgreSQL 17, MySQL 8.4 and MariaDB 10.11.
 
 ## Development
 
-Use the signed, admitted [DevKit 1.14.0](https://github.com/KaririCode-PHP/devkit/releases/tag/v1.14.0),
-following its consumer verification procedure and the exact pinned values in
-[CI](.github/workflows/ci.yml). Verify provenance before executing the PHAR,
-then run the applicable draft checks locally:
+The tools come from [KaririCode DevKit](https://github.com/KaririCode-PHP/devkit) (`kcode`), in the release that the
+[workflow](.github/workflows/ci.yml) names.
 
 ```bash
-composer validate --strict
-composer install --no-interaction --no-plugins --no-scripts
-kcode --no-docker init
-composer docs-check
-python3 tests/validate_schemas.py
+composer install
+kcode init
+composer check       # style, analysis, complexity, all suites, mutation, documents
+composer security    # advisories, secrets and the tests of the refusals
 ```
 
-The [CI workflow](.github/workflows/ci.yml) verifies the draft documentation
-and internal development checks on PHP 8.4 and 8.5. Consult its exact
-commit result; these documentation commands are not the full admission suite. Full runtime admission still requires independent evidence and the owner-controlled security policy. See [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the gates and the rules.
 
 ## Documentation
 
-- [KC-AI-011 — Agent orchestration](docs/spec/KC-AI-011.md)
-- [Invocation lifecycle](docs/architecture/INVOCATION_LIFECYCLE.md)
-- [ADR-001 — Derived waiting](docs/adr/ADR-001-derived-waiting.md)
-- [Negative cases](tests/negative-cases.md)
-- [Traceability](tests/traceability.csv)
-- [Portfolio index](https://github.com/KaririCode-PHP/ai-platform/blob/main/docs/architecture/PORTFOLIO.md)
-- [A1 lifecycle policy](docs/quality/A1-LIFECYCLE-POLICY.md)
-- [A1 binding and checkpoint candidate](docs/quality/A1-BINDING-CHECKPOINT.md)
-- [A1 persistence proof](docs/quality/A1-PERSISTENCE-PROOF.md)
-- [A2 outbox proof](docs/quality/A2-OUTBOX-PROOF.md)
-- [Admission plan](docs/quality/ADMISSION.md)
-- [Local draft validation](docs/quality/DRAFT-VALIDATION.md)
+- [Life of an invocation](docs/architecture/INVOCATION_LIFECYCLE.md): the states, who may change them, and what happens
+  after a crash
+- [KC-AI-011](docs/spec/KC-AI-011.md): what the library must do, and the tests that show it
+- Decisions: [one attempt and one row for each invocation](docs/adr/ADR-002-one-attempt-per-invocation.md),
+  [waiting is computed and never stored](docs/adr/ADR-001-derived-waiting.md),
+  [no stable type yet](docs/adr/ADR-003-no-stable-type-yet.md)
+
+The documentation of each public type is in its source file, with an example that runs.
 
 ## Security
 
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-No runtime ASVS claim is made.
+[SECURITY.md](SECURITY.md) has the threat model and says how to report a vulnerability in private. Do not open a public
+issue for one.
 
 ## Contributing
 
-Follow [AGENTS.md](AGENTS.md), the KaririCode Specification and Conventional
-Commits. Open a focused pull request with evidence; do not bypass gates or
-claim results that were not executed.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the rules. Questions and ideas are welcome as
+[issues](https://github.com/KaririCode-PHP/ai-agent/issues). A pull request has to pass `composer check`.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md)
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE) © Walmir Silva / KaririCode Framework

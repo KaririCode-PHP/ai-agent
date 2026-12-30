@@ -9,7 +9,7 @@ A run can stop for days, until somebody approves an effect or an uncertain outco
 is reconciled. A state such as `waiting_approval` or `reconciling` looks like the
 natural way to store that.
 
-`invocation.json` has nine states and neither of those two, because other records
+`InvocationState` has nine states and neither of those two, because other records
 already hold the facts:
 
 - An approval has its own record, bound to the canonical argument digest
@@ -36,18 +36,18 @@ screen or a metric can show that value, and no input can set it.
 
 ## Consequences
 
-- `invocation.json` keeps its nine states.
+- `InvocationState` keeps its nine states.
 - An approval that expires or is revoked needs no write to the run.
-- The approval record has no schema yet. Slice A4 defines it before any behavior:
-  today this repository has only `invocation.json` and `reconciliation.json`.
-- An escalation (`still_unknown_escalated`) leaves the invocation in `unknown`, so the
-  run still waits.
+- Version 0.1.0 has no approval (KC-AI-011-R04). When one comes, it gets a record of its
+  own.
+- When recovery has asked for evidence as often as it may, the invocation stays `unknown`.
+  The run still waits, now for a person.
 - Listing every waiting run is a query over the records. A projection can serve it if
   it can be rebuilt from them.
 
 ## Alternatives Considered
 
-- **States `waiting_approval` and `reconciling` in `invocation.json`.** Rejected: each one
+- **States `waiting_approval` and `reconciling` in `InvocationState`.** Rejected: each one
   adds transitions and a second source for the same fact.
 - **A `waiting_for` field in the checkpoint.** Rejected: the run saves the checkpoint, and
   an approval changes without the run.
@@ -60,7 +60,3 @@ screen or a metric can show that value, and no input can set it.
   [KC-AI-011](../spec/KC-AI-011.md), requirements R01, R03, R04 and R05.
 - [KC-AI-008](https://github.com/KaririCode-PHP/ai-platform/blob/5703b1782d12db830e6006c244a1b0e44474029f/docs/specifications/KC-AI-008.md),
   requirement R04.
-- [`invocation.json`](../../schemas/invocation.json) and
-  [`reconciliation.json`](../../schemas/reconciliation.json).
-- [Conformance blueprint](https://github.com/KaririCode-PHP/ai-platform/blob/5703b1782d12db830e6006c244a1b0e44474029f/docs/how-to/conformance-blueprint.md),
-  decision D-08, slices A3 and A4.

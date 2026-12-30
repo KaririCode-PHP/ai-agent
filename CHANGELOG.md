@@ -1,72 +1,39 @@
 # Changelog
 
-All notable changes are recorded here. This project uses Semantic Versioning
-for released APIs and Conventional Commits.
+Every release and what changed in it, for the people who use the library. Versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0.0 a minor release can change a public type, and its section says
+how to upgrade.
 
-## [Unreleased]
-- Adopt published Serializer 5.0.0 and its strict Exception 3.0.1 dependency.
+## [0.1.0] - 2026-12-30
 
-- Refresh the development lock to signed Serializer 4.0.1 without changing the internal Agent API or admission status.
-
-- Exercise expiry on initial delivery and replay, reject duplicate effect evidence and document the UTF-8 byte prefilter mutation.
-
-- Read the host clock on every authorization and dispatch binding check, including reused rechecks.
-
-- Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.
-
-- Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
-- Verify legitimate independent reconciliation and bidirectional proof rejection for colliding tenant records, including receipt isolation.
-
-- Verify the signed DevKit tag and build provenance with a SHA-256-pinned independent CLI before development gates.
+The first release.
 
 ### Added
 
-- Clarify the unreleased internal Agent scope, locked development install
-  and deterministic immutable-value preview in the README. No public runtime
-  capability or admission is claimed.
+- One call that runs what a model proposed, at most once (`InvocationExecutor::execute()`). It stores the request, asks
+  your policy, claims the right to run, and calls your closure with the arguments that were approved and a deadline. Of
+  several workers with the same request one runs it.
+- An approval that belongs to one request (`AuthorizationPolicy`): the person and the tenant from the authenticated
+  context, the action, the resource, the tool, the arguments and an expiry. Just before the effect all of that is
+  compared again, and the policy is asked again. A failure of the policy, the clock or the database prevents the effect.
+- An answer that says what is known (`ExecutionResult`): the state, the reason, what the effect returned, whether the
+  store holds it, and the exception that was caught. An effect that throws or does not know leaves the state `Unknown`.
+- A key for each thing that may happen once. The same request under the same key gets the state of the first one.
+  Another request under that key is a conflict, and so is an invocation id or an attempt id that is used.
+- Recovery after a crash (`InvocationExecutor::recover()`). It ends what no worker had claimed. About the rest it asks
+  your `ReconciliationAuthority`, with longer and longer waits, and it never runs the effect. After the last time the
+  invocation waits for a person.
+- Evidence that counts once (`ReconciliationRecord`). A reference proves one invocation of a tenant and no other. What
+  contradicts a stored end is kept and changes nothing.
+- A store for SQLite, PostgreSQL, MySQL and MariaDB, with its two tables (`DatabaseCheckpoints`). A row says who asked
+  for what, when each state was reached, and what proves the end. It never holds the arguments, the result or the text
+  of a failure. It needs `kariricode/database`, which is optional.
+- An event for each failure that the library caught, without its text (`InvocationDisrupted`). It goes to a listener of
+  yours, for example an event dispatcher.
+- Limits for the time of an effect, for how long a worker keeps an invocation, and for how often recovery asks
+  (`InvocationLimits`).
+- Exceptions with the codes `AIA_5800` to `AIA_5802`, for what somebody has to correct: a limit out of its range, an
+  open transaction, and a damaged row.
 
-- Extend the development-only Database proof with atomic dispatch-intent enqueue, a cooperative inbox and local counter, exact replay, unknown-state refusal and process-death boundaries. No production outbox or external dispatch capability is introduced.
-
-- Add a development-only Database proof of durable tenant-scoped key uniqueness, strict compare-and-swap, process-death recovery and cross-tenant denial. No production persistence adapter is released.
-
-- Capture the authenticated request binding with the published Contract and Serializer, require a fresh matching binding for sensitive checkpoint transitions, and prepare immutable revision-checked candidates without claiming durable CAS or dispatch.
-
-- Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.
-- Establish pinned DevKit root configuration and runtime development CI.
-
-- Run the synthetic reconciliation oracle in CI under normal and optimized Python.
-
-- Bind synthetic reconciliation receipts to state updates and verify rollback and replay after reopening SQLite.
-
-- Exercise fenced tool reconciliation, reservation retention and competing resolutions in a SQLite test oracle.
-
-- Establish the English v0.3.0 draft specifications, acceptance oracles and
-  component ownership before runtime implementation.
-- Document the applicable KaririCode Specification and evidence requirements.
-- Accept ADR-001: waiting for an approval or a reconciliation is derived from the
-  records, never stored as a state.
-
-### Changed
-
-- Adopt the signed, admitted DevKit 1.14.0 and its first-party E-099
-  cognitive complexity checks without weakening the existing thresholds.
-  Remove the abandoned cognitive complexity tool from the engineering lock.
-
-- Move `docs/specifications/` to `docs/spec/`, the folder that KaririCode
-  Specification §17.2 gives to specifications.
-
-- Pin the draft CI to the verified DevKit 1.12.1 release.
-
-### Fixed
-
-- Reject malformed Unicode scalar values in draft JSON fixtures before schema
-  validation, including keys and nested strings. Preserve valid supplementary
-  Unicode characters. No production parser or wire schema changes.
-
-- Reject non-exact SHA-256 request and argument digests in the draft invocation
-  schema, including a trailing linefeed accepted by some regex engines.
-
-- Preserve exact numeric values in the draft invocation/reconciliation oracle;
-  reject fractional fences, revisions and non-finite numeric input before acceptance.
-
-No runtime API, public package or formal conformity level is released.
+Three requirements of [KC-AI-011](docs/spec/KC-AI-011.md) are not part of it: the approval of a second person, a budget,
+and messages for other systems.
