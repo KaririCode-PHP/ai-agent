@@ -14,7 +14,7 @@ by version and SHA-256.
 PHP needs the extensions pcntl, pdo_sqlite and posix for the suites, and pcov or Xdebug for the mutation tests. No
 server is needed: the tests keep the invocations in SQLite, and the provider of the crash tests is a file.
 
-## Gates (KaririCode Specification 4.11.1 §29.1)
+## Gates (KaririCode Specification 4.12.0 §29.1)
 
 | Command | Passes when |
 |---|---|
@@ -28,6 +28,7 @@ server is needed: the tests keep the invocations in SQLite, and the provider of 
 | `composer mutation` | at least 80% of the mutants are found, of all and of those that are covered |
 | `composer docs-check` | the documents pass the linter, their links and their examples work |
 | `composer check` | all of the above except the coverage, in this order |
+| `composer spec-check` | the package fits the specification: its manifest, its configuration and its documents |
 | `composer security` | valid manifest, no advisory in both locks, no secret in the tree, the refusals are green |
 
 Not in this table and not in CI: the taint analysis, the code rules and the configuration rules of §24.2

@@ -1,4 +1,4 @@
-# The gates of the KaririCode Specification 4.11.1 (§13.3, §19.5, §29.1), run with the official DevKit, and the
+# The gates of the KaririCode Specification 4.12.0 (§13.3, §19.5, §29.1), run with the official DevKit, and the
 # integration tests on every database that the library names. Not here: the taint analysis, the code rules and the
 # configuration rules of §24.2 (kcode security:scan). Pinned are: the actions by commit SHA, the databases by the digest
 # of their image, the tools of the gates in devkit.php, and kcode by its signed tag, source commit, SHA-256 and
@@ -96,8 +96,8 @@ jobs:
           kcode --no-docker perf:audit
           kcode --no-docker run infection --threads=2 --only-covering-test-cases --no-progress --show-mutations=30
           kcode --no-docker sbom "$RUNNER_TEMP/sbom.cdx.json"
-      - name: The configuration of the specification, without the two levels that a maintainer has to approve
-        run: bash tools/ci/spec-check.sh
+      - name: The configuration that the Specification asks for
+        run: kcode --no-docker spec:check
       - name: The integration tests on PostgreSQL 17, MySQL 8.4 and MariaDB 10.11
         run: |
           for server in postgresql://postgres@127.0.0.1:5432 mysql://root@127.0.0.1:3306 mariadb://root@127.0.0.1:3307; do

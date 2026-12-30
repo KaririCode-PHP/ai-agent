@@ -1,6 +1,6 @@
 # ADR-003: Promise no stable type in 0.1
 
-- Status: Proposed. The maintainer confirms it with the first release
+- Status: Accepted (maintainer decision, 2026-12-30)
 - Date: 2026-12-29
 
 ## Context
@@ -40,5 +40,5 @@ evidence has been tried with one invoice and one simulated provider, and with no
 
 ## References
 
-- KaririCode Specification 4.11.1, section 32.3.
+- KaririCode Specification 4.12.0, section 32.3.
 - [ADR-002](ADR-002-one-attempt-per-invocation.md): the states and the two tables.

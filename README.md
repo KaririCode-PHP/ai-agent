@@ -3,7 +3,7 @@
 [![CI](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/KaririCode-PHP/ai-agent/actions/workflows/ci.yml)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.4-777BB4)](composer.json)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Spec](https://img.shields.io/badge/Spec-4.11.1-blue)](https://github.com/KaririCode-PHP/specification/releases/tag/v4.11.1)
+[![Spec](https://img.shields.io/badge/Spec-4.12.0-blue)](https://github.com/KaririCode-PHP/specification/releases/tag/v4.12.0)
 
 Runs what a language model proposed: at most once, after your policy allowed it, and with a record that survives a crash.
 
@@ -104,7 +104,7 @@ Protocol, take [`kariricode/mcp`](https://github.com/KaririCode-PHP/mcp).
 | Requirement | Needed for |
 |---|---|
 | PHP ^8.4 with the extensions dom, libxml and mbstring | everything (`kariricode/serializer` asks for the three) |
-| `kariricode/contract` ^2.17.2, `kariricode/exception` ^3.0.1, `kariricode/serializer` ^5.0 | everything (Composer installs them) |
+| `kariricode/contract` ^2.17.2 or ^3.0, `kariricode/exception` ^3.0.1, `kariricode/serializer` ^5.0 | everything (Composer installs them) |
 | `kariricode/database` ^5.2, and SQLite, PostgreSQL, MySQL or MariaDB with its PDO driver | the store of the invocations |
 
 ## Installation
@@ -404,9 +404,9 @@ left" would be a false answer.
 
 | Standard | |
 |---|---|
-| [KaririCode Specification](https://github.com/KaririCode-PHP/specification) | 4.11.1 |
-| ARFA 1.3 | No level is declared yet |
-| OWASP ASVS 5.0 | No level is declared yet. [SECURITY.md](SECURITY.md) maps the controls to its requirements and to their tests |
+| [KaririCode Specification](https://github.com/KaririCode-PHP/specification) | 4.12.0. The [quality record](docs/quality/QD-V4120-COMPLIANCE.md) has the measured value of each gate |
+| ARFA 1.3 | Level 1. [KC-AI-011](docs/spec/KC-AI-011.md#arfa-13) says where each principle is |
+| OWASP ASVS 5.0 | Level 2. [SECURITY.md](SECURITY.md#asvs-50) has a place for each requirement of levels 1 and 2: its tests, or the reason why it is yours or does not apply |
 
 The requirements of the library itself are in [KC-AI-011](docs/spec/KC-AI-011.md), and
 [tests/traceability.csv](tests/traceability.csv) names the tests behind each of them.

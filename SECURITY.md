@@ -1,8 +1,9 @@
 # Security Policy: kariricode/ai-agent
 
-Part of the KaririCode Framework. Security baseline: OWASP ASVS 5.0, target level 2, with three requirements of level 3:
-for a right that is taken away while a request runs (V8.3.2), for an agent that has no rights of its own (V8.3.3), and
-for two workers at one moment (V15.4.2). KaririCode Specification V4.11.1 §12, §20–§24 and §32.
+Part of the KaririCode Framework. Security baseline: OWASP ASVS 5.0, level 2 (`extra.kariricode.asvs` in
+`composer.json`), with three requirements of level 3: for a right that is taken away while a request runs (V8.3.2), for
+an agent that has no rights of its own (V8.3.3), and for two workers at one moment (V15.4.2). KaririCode Specification
+V4.12.0 §12, §20–§24 and §32.
 
 ## Policy boundaries
 
@@ -39,6 +40,9 @@ release is corrected within these calendar days, counted from the day its severi
 They are targets, not guarantees. Specification §24.6 applies as well: a report is acknowledged within 7 days and
 triaged within 14, in private, and disclosure is coordinated. A stricter deadline of another policy comes first. An
 exception records its reason, the mitigation, an owner and an expiry date.
+
+Without a vulnerability, a runtime dependency and a tool that builds a release are updated with the next release, at the
+latest after 180 days.
 
 ## Supported Versions
 
@@ -203,7 +207,7 @@ both.
 - The tools are pinned in `devkit.php`. CI installs the kcode release that `.github/workflows/ci.yml` names, after it
   checked the signature of its tag, its SHA-256 and its attestation. Every action is pinned by its full commit SHA, and
   every test database by the digest of its image.
-- Release tags are signed by the maintainer (Specification V4.11.1 §32).
+- Release tags are signed by the maintainer (Specification V4.12.0 §32).
 
 ## Hardening checklist for applications
 

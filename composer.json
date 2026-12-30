@@ -28,7 +28,7 @@
     },
     "require": {
         "php": "^8.4",
-        "kariricode/contract": "^2.17.2",
+        "kariricode/contract": "^2.17.2 || ^3.0",
         "kariricode/exception": "^3.0.1",
         "kariricode/serializer": "^5.0"
     },
@@ -96,7 +96,15 @@
     },
     "extra": {
         "kariricode": {
-            "spec": "4.11.1",
+            "arfa": {
+                "version": "1.3",
+                "level": 1
+            },
+            "asvs": {
+                "version": "5.0",
+                "level": 2
+            },
+            "spec": "4.12.0",
             "error-code-range": "AIA 5800–5899"
         }
     },
