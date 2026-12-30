@@ -4,3 +4,10 @@ vendor/
 .env.local
 __pycache__/
 .venv/
+/build/
+/.phpunit.cache/
+/.php-cs-fixer.cache
+/sbom.cdx.json
+/.claude/
+/.composer-home/
+/.cache/

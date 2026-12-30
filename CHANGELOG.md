@@ -4,8 +4,41 @@ All notable changes are recorded here. This project uses Semantic Versioning
 for released APIs and Conventional Commits.
 
 ## [Unreleased]
+- Adopt published Serializer 5.0.0 and its strict Exception 3.0.1 dependency.
+
+- Refresh the development lock to signed Serializer 4.0.1 without changing the internal Agent API or admission status.
+
+- Exercise expiry on initial delivery and replay, reject duplicate effect evidence and document the UTF-8 byte prefilter mutation.
+
+- Read the host clock on every authorization and dispatch binding check, including reused rechecks.
+
+- Adopt the published, signed and attested DevKit 1.13.0 and target Specification 4.10.0 without raising the package verification or admission declarations.
+
+- Bind synthetic resolver evidence to its tenant and test colliding dispatch identifiers.
+- Verify legitimate independent reconciliation and bidirectional proof rejection for colliding tenant records, including receipt isolation.
+
+- Verify the signed DevKit tag and build provenance with a SHA-256-pinned independent CLI before development gates.
 
 ### Added
+
+- Clarify the unreleased internal Agent scope, locked development install
+  and deterministic immutable-value preview in the README. No public runtime
+  capability or admission is claimed.
+
+- Extend the development-only Database proof with atomic dispatch-intent enqueue, a cooperative inbox and local counter, exact replay, unknown-state refusal and process-death boundaries. No production outbox or external dispatch capability is introduced.
+
+- Add a development-only Database proof of durable tenant-scoped key uniqueness, strict compare-and-swap, process-death recovery and cross-tenant denial. No production persistence adapter is released.
+
+- Capture the authenticated request binding with the published Contract and Serializer, require a fresh matching binding for sensitive checkpoint transitions, and prepare immutable revision-checked candidates without claiming durable CAS or dispatch.
+
+- Implement the internal A1 invocation lifecycle policy, with exhaustive state/observation tests and a wire-state conformance test. No authorization, persistence or dispatch is implied.
+- Establish pinned DevKit root configuration and runtime development CI.
+
+- Run the synthetic reconciliation oracle in CI under normal and optimized Python.
+
+- Bind synthetic reconciliation receipts to state updates and verify rollback and replay after reopening SQLite.
+
+- Exercise fenced tool reconciliation, reservation retention and competing resolutions in a SQLite test oracle.
 
 - Establish the English v0.3.0 draft specifications, acceptance oracles and
   component ownership before runtime implementation.
@@ -14,6 +47,10 @@ for released APIs and Conventional Commits.
   records, never stored as a state.
 
 ### Changed
+
+- Adopt the signed, admitted DevKit 1.14.0 and its first-party E-099
+  cognitive complexity checks without weakening the existing thresholds.
+  Remove the abandoned cognitive complexity tool from the engineering lock.
 
 - Move `docs/specifications/` to `docs/spec/`, the folder that KaririCode
   Specification §17.2 gives to specifications.

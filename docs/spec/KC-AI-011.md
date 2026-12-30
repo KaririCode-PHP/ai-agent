@@ -51,7 +51,7 @@ review record. See the [lifecycle](../architecture/INVOCATION_LIFECYCLE.md).
 
 ## Admission
 
-Apply KaririCode Specification 4.9.0 and ARFA 1.3 at the substantiated
+Apply KaririCode Specification 4.10.0 and ARFA 1.3 at the substantiated
 conformance level. Verify applicable official DevKit gates without weakening
 them, including mandatory security controls. Test PHP 8.4 and 8.5. Record
 commit SHA, tool versions, test results, limitations and artifact digests.
