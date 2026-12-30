@@ -4,7 +4,7 @@ Every release and what changed in it, for the people who use the library. Versio
 [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor release can change a public type, and its section says
 how to upgrade.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-30
 
 The first release.
 

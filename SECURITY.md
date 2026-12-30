@@ -84,7 +84,7 @@ scheduler ─► recover() ─► your authority ─► provider: did it happen?
 | A model, or a text that it read, names another person or another tenant | Both come from the identity in the context and from nowhere else. No argument, no id and no key changes them | Put the right identity into the context, with the tenant in its claim `tenant_id`. Let your policy compare the resource with that tenant: the library does not know whose invoice 42 is | V8.3.1, V8.4.1 |
 | An agent does what the person behind it may not do | The agent has no rights of its own. Your policy gets the person and the whole proposal, and without its yes nothing is sent. A no ends the invocation for good | Decide with the resource and the arguments, and not only with the name of the action | V8.2.1, V8.2.2, V8.3.3 |
 | A right that is taken away while the request runs | The policy is asked again after the last write, the claim. After its answer the person, the tenant and the time are compared once more, and then the effect starts | Let the policy read the rights of now. One that ends after that answer is not seen any more | V8.3.2 |
-| The arguments change after the approval | The library copies them, computes their digest itself, and gives the same copy to the policy and to the effect | Use the arguments that your effect receives, and no others | V1.2.3, V11.2.1, V11.4.1, V11.4.3, V15.4.2 |
+| The arguments change after the approval | The library copies them, computes their digest itself, and gives the same copy to the policy and to the effect | Use the arguments that your effect receives, and no others | V1.2.3, V11.2.1, V11.2.3, V11.4.1, V11.4.3, V15.4.2 |
 | One payment runs twice: two clicks, a queue that delivers again, two workers | The request is stored first, under a key that is unique in the tenant. The claim is one `UPDATE` that names what the worker saw, so one worker wins. Everybody else gets the state | [Choose the key](README.md#choose-the-key) from what may happen once. Give it to the provider too, if it accepts one | V2.3.4, V15.4.2 |
 | A process dies, or the provider or the database does not answer | The claim is stored before the effect starts. What no worker had claimed ends as cancelled. Everything else is unknown until evidence ends it, also when the process died just before the effect, and recovery never runs the effect | Call `recover()` from a scheduler, and write an authority that asks the provider | V2.3.3, V16.5.2 |
 | A worker that was too slow writes an old truth, or one that took over guesses | Each step of a worker names the revision and the fence that it saw. A worker that lost the invocation takes no step any more, and one that took it over can only say that nobody knows. Evidence counts whoever brings it, and its write locks the row first | Keep the clocks of all workers together. The [limits](README.md#limits) say how far they may differ | V2.3.1 |
@@ -151,7 +151,7 @@ the last column above is here.
 | V8.3.1 | The person and the tenant come from the context | `AuthorizationBindingTest::takesThePersonAndTheTenantFromTheIdentityAndTheRestFromTheProposal`, `ExecutionTest::withoutAPersonOfATenantNothingIsStored` |
 | V8.3.2 | A right that ends while the request runs | `ExecutionTest::aRightThatIsTakenAwayDuringTheClaimPreventsTheEffect`, `ExecutionTest::aChangeAtAnyMomentBeforeTheEffectPreventsIt` |
 | V8.4.1 | Nothing of one tenant reaches another one | `DatabaseCheckpointsTest::anotherTenantHasInvocationsOfItsOwn`, `ReplayTest::aTenantDoesNotUseUpTheIdsOfAnotherOne`, `EvidenceTest::evidenceEndsOneInvocationAndNoOther`, `EvidenceTest::anotherTenantCanHaveTheSameReference`, `ExecutionTest::aRequestThatWasDeniedKeepsItsKey`, `RetentionTest::oneTenantCanBeDeletedAlone` |
-| V11.2.1, V11.4.1, V11.4.3 | SHA-256 of PHP | `StoredCheckpointTest::theHashOfAStoredRowIsTheSameInEveryVersion`, `InvocationProposalTest::keepsTheArgumentsAsTheyAreAndTheDigestOfTheirCanonicalJson` |
+| V11.2.1, V11.2.3, V11.4.1, V11.4.3 | SHA-256 of PHP, with 128 bits against collisions | `StoredCheckpointTest::theHashOfAStoredRowIsTheSameInEveryVersion`, `InvocationProposalTest::keepsTheArgumentsAsTheyAreAndTheDigestOfTheirCanonicalJson` |
 | V13.2.2 | Three rights on two tables are enough | `StructureTest::theStoreReadsInsertsAndUpdatesAndNothingElse` |
 | V15.3.5 | Exact comparisons | `AuthorizationBindingTest::aNameThatLooksLikeANumberIsComparedAsText` |
 | V16.2.5 | What a row and an event hold | `ExecutionTest::whatTheEffectGetsReturnsOrThrowsIsNeitherStoredNorReported` |
@@ -174,7 +174,8 @@ both.
 | V2.1, V2.2.2 | Yours: the rules for your own data, checked on the server. The rules of the library are in [KC-AI-011](docs/spec/KC-AI-011.md), and it relies on no check of a browser |
 | V2.4.1 | Yours: how often one person may ask |
 | V8.1, V8.2.3 | Yours: your policy. It gets every argument and decides about the whole request |
-| V11.1, V11.2.2 | Yours: the inventory and the life of your keys. The library has none, and SHA-256 is its only algorithm |
+| V11.1 | Yours: the inventory and the life of your keys. The library has none, and SHA-256 is its only algorithm |
+| V11.2.2 | In a release of the library: SHA-256 is fixed in the code and in the columns of the two tables. A release that exchanges it has to convert the stored rows too, because a key that is not found is a new request. The rows hold the ids as text, so it can. There is no key to replace and nothing to encrypt again |
 | V11.5.1 | Yours: ids and keys that nobody should guess, from `random_bytes(16)` as in the examples. The library draws only the name of a worker, in the same way |
 | V12.1.1, V12.1.2, V12.2, V12.3 | Yours: TLS in front of your application, to the database and to the provider |
 | V13.2.1, V13.2.3, V13.3, V13.4 | Yours: the logins of your services and their rights, the store of your secrets, and the settings of your servers |
@@ -189,7 +190,7 @@ both.
 | V3, V14.3, V15.3.6 | Not applicable: it has no page, no cookie and no code for a browser |
 | V4, V5 | Not applicable: it answers no HTTP request, and it takes, opens and serves no file |
 | V6, V7, V9, V10, V12.1.3 | Not applicable: it has no account, password, session, access token, OAuth role or client certificate. Who asks comes from your authentication |
-| V11.2.3, V11.3, V11.4.2, V11.4.4, V11.6.1 | Not applicable: it encrypts and signs nothing, stores no password and derives no key |
+| V11.3, V11.4.2, V11.4.4, V11.6.1 | Not applicable: it encrypts and signs nothing, stores no password and derives no key |
 | V17 | Not applicable: it has no WebRTC |
 
 ## Supply Chain

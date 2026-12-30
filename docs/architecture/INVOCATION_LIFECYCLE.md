@@ -81,6 +81,8 @@ was sent, so the invocation is `unknown` then.
 
 Two mistakes are exceptions and not answers, and nothing runs then: the record that holds the key is damaged, or the
 connection of the store has an open transaction or autocommit off. Somebody has to correct them first.
+PostgreSQL refuses every statement of a transaction that has failed, so there the answer can be `Unavailable` instead,
+with what the database said.
 
 The person and the tenant come from the authenticated context alone: the subject of the identity and its claim
 `tenant_id`. Nothing that a model wrote can change them.
