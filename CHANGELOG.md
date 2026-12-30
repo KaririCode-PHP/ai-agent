@@ -4,6 +4,13 @@ Every release and what changed in it, for the people who use the library. Versio
 [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor release can change a public type, and its section says
 how to upgrade.
 
+## [Unreleased]
+
+### Documentation
+
+- The README installs the library and `kariricode/database` with one command. With the two commands of 0.1.0 Composer
+  refused the second one: the first had installed `kariricode/contract` 3.0, and `kariricode/database` 5.2 needs 2.x.
+
 ## [0.1.0] - 2026-12-30
 
 The first release.

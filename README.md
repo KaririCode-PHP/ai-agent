@@ -111,13 +111,15 @@ Protocol, take [`kariricode/mcp`](https://github.com/KaririCode-PHP/mcp).
 
 ```bash
 composer config repositories.kariricode-ai-agent vcs https://github.com/KaririCode-PHP/ai-agent
-composer require kariricode/ai-agent
-composer require kariricode/database   # keeps the invocations
+composer require -W kariricode/ai-agent kariricode/database   # the second one keeps the invocations
 ```
 
-The first line is needed for as long as the package is not listed on Packagist. Then create the two tables of
-[`resources/database/agent.sql`](resources/database/agent.sql), for example in a migration. One file serves all four
-databases.
+The first line is needed for as long as the package is not listed on Packagist. With `-W` Composer may change the version
+of a package that is installed already: `kariricode/database` 5.2 needs `kariricode/contract` 2.x, and a project that
+has 3.0 gets 2.18 in its place.
+
+Then create the two tables of [`resources/database/agent.sql`](resources/database/agent.sql), for example in a
+migration. One file serves all four databases.
 
 ## Usage
 
