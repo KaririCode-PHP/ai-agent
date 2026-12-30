@@ -39,8 +39,9 @@ The approved design targets the following capabilities; this is not an implement
 - Persistent idempotency keys, canonical request digests, revisions and cooperative fencing.
 - Independent reconciliation evidence; no blind retries or inferred cancellation.
 
-The current candidate contains internal lifecycle classification and immutable
-request/checkpoint value types. Separate development fixtures demonstrate
+The current candidate contains internal lifecycle classification, immutable
+request/checkpoint value types and the AI-004 pre-dispatch authorization
+recheck. The recheck is not an integrated tool executor. Separate development fixtures demonstrate
 durable state and cooperative local outbox/inbox behavior on disposable
 databases. The fixtures are not production services, and the internal
 types are not a supported application-facing execution API. See

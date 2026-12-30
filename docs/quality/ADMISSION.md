@@ -57,3 +57,9 @@ Psalm level 1, style, 35 methods within complexity budgets, performance audit
 scan. No runtime or test source changed. This is development evidence, not
 admission; hosted CI and exact-candidate gates remain necessary. Serializer
 still requires Exception 2.x until its own compatibility candidate is admitted.
+
+The AI-004 stack (PR #8, based on `f72706a`) independently passed the
+same dependency refresh: 181 tests / 647 assertions, PHPStan and Psalm,
+style, 41 methods within complexity budgets, 17 files with zero
+performance-audit findings, documentation and secret scan. All runtime and
+test source is unchanged relative to that branch. No admission is claimed.
